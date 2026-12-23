@@ -67,7 +67,15 @@ func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
 // forward sends the inbound query to endpoint with the service key injected
 // and streams the result back.
 func (u *Upstream) forward(c *gin.Context, endpoint string) {
-	q := c.Request.URL.Query()
+	// URL.Query drops parameters it cannot parse, which would silently widen a search.
+	q, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+			"error":   "Bad Request",
+			"message": "Malformed query string",
+		})
+		return
+	}
 	for k := range q {
 		if strings.EqualFold(k, "serviceKey") {
 			q.Del(k)
