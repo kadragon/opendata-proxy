@@ -71,6 +71,31 @@ func TestHandler_ProxiesAndInjectsServiceKey(t *testing.T) {
 	}
 }
 
+func TestHandler_MalformedQueryRejected(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls.Add(1)
+	}))
+	defer upstream.Close()
+	r := newHandlerEngine(upstream)
+
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"bidNtceNm=100%&pageNo=1", http.StatusBadRequest},
+		{"bidNtceNm=a;b&pageNo=1", http.StatusBadRequest},
+		{"bidNtceNm=100%25&pageNo=1", http.StatusOK},
+	} {
+		calls.Store(0)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/svc/getThing?"+tc.query, nil))
+		if rec.Code != tc.want || (calls.Load() == 1) != (tc.want == http.StatusOK) {
+			t.Errorf("%s: status %d after %d upstream calls, want %d", tc.query, rec.Code, calls.Load(), tc.want)
+		}
+	}
+}
+
 func TestHandler_ContentTypeFallback(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		// No body write: Go's http package only sniffs Content-Type on Write(), so

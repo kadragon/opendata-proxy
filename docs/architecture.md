@@ -53,8 +53,8 @@ cmd/server → internal/services
    Browser CORS is disabled. The two Workers share 32 in-flight slots.
 3. `RegisterAll` binds exact alias operations. `NoRoute` permits only GETs
    below `services.DirectPrefixes`, checking path syntax and traversal.
-4. Both routes inject the configured service key and a random User-Agent.
-   The shared HTTP client rejects redirects and bounds dial and TLS to 3s
+4. A malformed query string returns 400. Both routes inject the configured
+   service key and a random User-Agent. The shared HTTP client rejects redirects and bounds dial and TLS to 3s
    each within a 10s attempt including body reads.
 5. `fetchWithRetry` retries network errors before streaming and 5xx once
    after 1s. Caller cancellation interrupts backoff. The total upstream
