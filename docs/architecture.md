@@ -33,7 +33,7 @@ internal/
 
 ```
 cmd/server → internal/services
-           → internal/proxy → internal/cache
+           → internal/proxy
 ```
 
 `internal/proxy` knows nothing about `internal/services`. `cmd/server` wires them.
@@ -61,5 +61,3 @@ cmd/server → internal/services
 6. Only Content-Type is copied. Oversized or key-reflecting 4xx payloads
    are replaced with a generic error. Stream failures before output return
    502 or 504. A partial response aborts the connection.
-7. Optional caching stores up to 64 entries with known body size up to
-   512 KiB each. Larger and unknown-length responses stream directly.

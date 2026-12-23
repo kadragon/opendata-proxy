@@ -7,13 +7,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/kadragon/opendata-proxy/internal/cache"
 )
 
 // StatusClientClosedRequest mirrors nginx's 499: the client went away before
@@ -31,34 +28,11 @@ func NewClient() *http.Client {
 		ResponseHeaderTimeout:  10 * time.Second,
 	}
 
-	var rt http.RoundTripper = transport
-
-	cacheEnabled := os.Getenv("CACHE_ENABLED")
-	if cacheEnabled != "" && cacheEnabled != "true" {
-		slog.Warn("cache: unrecognized CACHE_ENABLED", "value", cacheEnabled)
-	}
-	if cacheEnabled == "true" {
-		ttlMin := 10
-		if ttlStr := os.Getenv("CACHE_TTL_MINUTES"); ttlStr != "" {
-			if val, err := strconv.Atoi(ttlStr); err != nil {
-				slog.Warn("cache: invalid CACHE_TTL_MINUTES, using default", "value", ttlStr, "default_min", ttlMin)
-			} else if val <= 0 {
-				slog.Warn("cache: non-positive CACHE_TTL_MINUTES, using default", "value", val, "default_min", ttlMin)
-			} else {
-				ttlMin = val
-			}
-		}
-		ttl := time.Duration(ttlMin) * time.Minute
-		memCache := cache.NewInMemoryCache(1 * time.Minute)
-		rt = NewCachingRoundTripper(transport, memCache, ttl)
-		slog.Info("cache enabled", "ttl", ttl.String())
-	}
-
 	return &http.Client{
 		// Includes DNS, connect, TLS, headers and reading the response body.
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport:     rt,
+		Transport:     transport,
 	}
 }
 

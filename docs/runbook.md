@@ -98,12 +98,6 @@ Fill in the files privately before starting. Keep both outside Git at mode
 | `proxy.env` | `AUTH_API_KEY` shared with the Workers, decoded `DATAGOKR_SERVICEKEY` for data.go.kr, `PORT=8080` |
 | `tunnel.env` | `TUNNEL_TOKEN` for the remotely managed tunnel |
 
-Optional caching starts only with `CACHE_ENABLED=true` in `proxy.env`.
-`CACHE_TTL_MINUTES` defaults to 10. A data.go.kr error carried in HTTP 200
-can remain cached for that interval. Only responses with a known length up to
-512 KiB are eligible. The in-memory cache stops accepting new keys at 64 entries
-until space becomes available.
-
 ### Automatic deployment on k-server
 
 The user timer polls at minutes 00, 15, 30 and 45, catching up after downtime.

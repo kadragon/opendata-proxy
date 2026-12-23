@@ -15,7 +15,6 @@ import (
 )
 
 func TestClientHang(t *testing.T) {
-	t.Setenv("CACHE_ENABLED", "")
 	client := NewClient()
 	tr := client.Transport.(*http.Transport)
 	if tr.DialContext == nil || tr.TLSHandshakeTimeout <= 0 || tr.TLSHandshakeTimeout > 3*time.Second || client.Timeout <= 0 || client.Timeout*(MaxRetries+1)+time.Duration(BackoffBaseMs)*time.Millisecond >= 25*time.Second {
