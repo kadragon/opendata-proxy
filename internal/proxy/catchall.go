@@ -14,10 +14,8 @@ import (
 // characters, blocking traversal and root-level probes (e.g. /favicon.ico).
 var catchAllPathRe = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+){2,}$`)
 
-func NewCatchAllHandler(baseURL, serviceKey string, client *http.Client, prefixes []string) gin.HandlerFunc {
-	if client == nil {
-		panic("NewCatchAllHandler: client must not be nil")
-	}
+// NewCatchAllHandler proxies GETs below prefixes to the same path on baseURL.
+func NewCatchAllHandler(up *Upstream, baseURL string, prefixes []string) gin.HandlerFunc {
 	baseURL = strings.TrimRight(baseURL, "/")
 	return func(c *gin.Context) {
 		if c.Request.Method != http.MethodGet {
@@ -40,6 +38,6 @@ func NewCatchAllHandler(baseURL, serviceKey string, client *http.Client, prefixe
 			return
 		}
 
-		forward(c, client, baseURL+p, serviceKey)
+		up.forward(c, baseURL+p)
 	}
 }

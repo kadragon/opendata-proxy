@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-func testClient() *http.Client {
-	return &http.Client{Timeout: 0}
+func testUpstream(client *http.Client) *Upstream {
+	return &Upstream{serviceKey: "test-svc-key", client: client, backoff: time.Millisecond}
 }
 
 func TestFetchWithRetry_Success(t *testing.T) {
@@ -21,7 +21,7 @@ func TestFetchWithRetry_Success(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	resp, err := fetchWithRetry(testClient(), req)
+	resp, err := testUpstream(&http.Client{}).fetchWithRetry(req)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestFetchWithRetry_5xxExhausted(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	_, err := fetchWithRetry(testClient(), req)
+	_, err := testUpstream(&http.Client{}).fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -62,7 +62,7 @@ func TestFetchWithRetry_4xxNoRetry(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	resp, err := fetchWithRetry(testClient(), req)
+	resp, err := testUpstream(&http.Client{}).fetchWithRetry(req)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestFetchWithRetry_NetworkErrorScrubsServiceKey(t *testing.T) {
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, target, nil)
 	client := &http.Client{Timeout: 100 * time.Millisecond}
-	_, err := fetchWithRetry(client, req)
+	_, err := testUpstream(client).fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected network error")
 	}
@@ -107,7 +107,7 @@ func TestFetchWithRetry_Timeout(t *testing.T) {
 	}
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	_, err := fetchWithRetry(client, req)
+	_, err := testUpstream(client).fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected timeout error")
 	}

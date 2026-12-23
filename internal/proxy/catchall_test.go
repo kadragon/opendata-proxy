@@ -21,7 +21,7 @@ func newCatchAllEngine(upstream *httptest.Server) *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 	r.Use(AuthMiddleware(catchAllAuthKey))
-	r.NoRoute(NewCatchAllHandler(upstream.URL, "test-svc-key", handlerTestClient, []string{"/B553457/cultureinfo/"}))
+	r.NoRoute(NewCatchAllHandler(fastUpstream(), upstream.URL, []string{"/B553457/cultureinfo/"}))
 	return r
 }
 
@@ -235,10 +235,6 @@ func TestCatchAll_OverwritesCallerServiceKey(t *testing.T) {
 }
 
 func TestCatchAll_Upstream5xxRetriesThen502(t *testing.T) {
-	orig := BackoffBaseMs
-	BackoffBaseMs = 1
-	defer func() { BackoffBaseMs = orig }()
-
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)

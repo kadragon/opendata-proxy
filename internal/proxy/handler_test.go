@@ -15,13 +15,24 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var handlerTestClient = NewClient()
+var handlerTestUpstream = NewUpstream("test-svc-key", nil)
+
+// fastUpstream retries without the production backoff.
+func fastUpstream() *Upstream {
+	up := NewUpstream("test-svc-key", nil)
+	up.backoff = time.Millisecond
+	return up
+}
 
 func newHandlerEngine(upstream *httptest.Server) *gin.Engine {
+	return newHandlerEngineWith(handlerTestUpstream, upstream)
+}
+
+func newHandlerEngineWith(up *Upstream, upstream *httptest.Server) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 
-	r.GET("/svc/getThing", NewHandler(upstream.URL, "/getThing", "test-svc-key", handlerTestClient))
+	r.GET("/svc/getThing", NewHandler(up, upstream.URL+"/getThing"))
 	return r
 }
 
@@ -207,10 +218,6 @@ func TestHandler_ContextCanceledDuringRetry_Returns499(t *testing.T) {
 }
 
 func TestHandler_ContextCanceledDuringFinalRetryDo_Returns499(t *testing.T) {
-	old := BackoffBaseMs
-	BackoffBaseMs = 0
-	t.Cleanup(func() { BackoffBaseMs = old })
-
 	var callCount atomic.Int32
 	secondCallStarted := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +231,7 @@ func TestHandler_ContextCanceledDuringFinalRetryDo_Returns499(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	r := newHandlerEngine(upstream)
+	r := newHandlerEngineWith(fastUpstream(), upstream)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req := httptest.NewRequestWithContext(ctx, "GET", "/svc/getThing", nil)
@@ -241,7 +248,7 @@ func TestHandler_ContextCanceledDuringFinalRetryDo_Returns499(t *testing.T) {
 	}
 }
 
-func TestProxyTarget_RequestBuildFailureLogsRedacted(t *testing.T) {
+func TestForward_RequestBuildFailureLogsRedacted(t *testing.T) {
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError})))
@@ -253,8 +260,7 @@ func TestProxyTarget_RequestBuildFailureLogsRedacted(t *testing.T) {
 	c.Request = httptest.NewRequestWithContext(context.Background(), "GET", "/svc/getThing", nil)
 
 	// An ASCII control char makes http.NewRequestWithContext fail to parse.
-	badTarget := "http://example.com/path\x7f?serviceKey=SECRET123"
-	proxyTarget(c, handlerTestClient, badTarget)
+	NewUpstream("SECRET123", nil).forward(c, "http://example.com/path\x7f")
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("want 500, got %d", rec.Code)

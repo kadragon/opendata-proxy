@@ -16,9 +16,10 @@
 cmd/server/main.go          gin engine, env validation, route registration, graceful shutdown
 internal/
   proxy/
-    handler.go              NewHandler — builds gin.HandlerFunc for a proxied route; proxyTarget — shared forwarding core; NewClient() — default HTTP client constructor
+    upstream.go             Upstream — owns the service key, HTTP client policy and UpstreamBudget; forwards requests
+    handler.go              NewHandler — proxies a route to one fixed upstream endpoint
     catchall.go             NewCatchAllHandler — NoRoute fallback proxying allowed paths to apis.data.go.kr
-    retry.go                fetchWithRetry — HTTP client with one retry + backoff
+    retry.go                Upstream.fetchWithRetry — one retry + backoff
     auth.go                 AuthMiddleware — x-api-key constant-time compare
     limits.go               RequestLimits — URI, body and concurrency limits
     useragent.go            RandomUA() — random User-Agent from curated pool
@@ -33,7 +34,7 @@ internal/
 
 ```
 cmd/server → internal/services
-           → internal/proxy → internal/cache
+           → internal/proxy
 ```
 
 `internal/proxy` knows nothing about `internal/services`. `cmd/server` wires them.
@@ -43,7 +44,7 @@ cmd/server → internal/services
 - `internal/proxy/` is reusable — no service-specific logic
 - `internal/services/` is config-only — no HTTP client logic, only service declarations and direct prefixes
 - Auth, request limits and retry logic live exclusively in `internal/proxy/`; no duplicates elsewhere
-- Secret values (`serviceKey`, `AUTH_API_KEY`) flow only through function parameters, never globals
+- Secret values are never globals: `Upstream` holds `serviceKey` unexported, `AuthMiddleware` receives `AUTH_API_KEY`
 
 ## Proxy Flow
 
@@ -57,9 +58,8 @@ cmd/server → internal/services
    each within a 10s attempt including body reads.
 5. `fetchWithRetry` retries network errors before streaming and 5xx once
    after 1s. Caller cancellation interrupts backoff. The total upstream
-   budget is 21s. HTTP 4xx is never retried.
+   budget is 21s (`UpstreamBudget`), and the server write timeout is derived
+   from it plus 2s. HTTP 4xx is never retried.
 6. Only Content-Type is copied. Oversized or key-reflecting 4xx payloads
    are replaced with a generic error. Stream failures before output return
    502 or 504. A partial response aborts the connection.
-7. Optional caching stores up to 64 entries with known body size up to
-   512 KiB each. Larger and unknown-length responses stream directly.
