@@ -43,7 +43,7 @@ Read `docs/delegation.md` for full routing table. Objective triggers only.
 ## Working with Existing Code
 
 - Adding a new proxied API: create `internal/services/<name>.go` with one `ServiceSpec`, then add to `all` slice in `registry.go`. See `docs/conventions.md`.
-- `RandomUA()` is called inside `NewHandler` — no need to pass UA explicitly.
+- `RandomUA()` is called inside `Upstream` — no need to pass UA explicitly.
 
 ## Language Policy
 

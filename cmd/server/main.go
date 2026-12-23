@@ -28,15 +28,7 @@ func main() {
 	}
 
 	gin.SetMode(gin.ReleaseMode)
-	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           newRouter(authKey, serviceKey, proxy.NewClient()),
-		MaxHeaderBytes:    32 << 10,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      23 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := newServer(":"+port, newRouter(authKey, proxy.NewUpstream(serviceKey, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 
@@ -79,7 +71,20 @@ func mustEnv(k string) string {
 	return v
 }
 
-func newRouter(authKey, serviceKey string, client *http.Client) *gin.Engine {
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:           addr,
+		Handler:        handler,
+		MaxHeaderBytes: 32 << 10,
+		ReadTimeout:    10 * time.Second,
+		// Leave time to write the 504 once the upstream budget is spent.
+		WriteTimeout:      proxy.UpstreamBudget + 2*time.Second,
+		IdleTimeout:       60 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+}
+
+func newRouter(authKey string, up *proxy.Upstream) *gin.Engine {
 	r := gin.New()
 	r.RedirectTrailingSlash = false
 	r.Use(recoverRequest)
@@ -91,10 +96,10 @@ func newRouter(authKey, serviceKey string, client *http.Client) *gin.Engine {
 	r.Use(proxy.AuthMiddleware(authKey), proxy.RequestLimits())
 
 	services.RegisterAll(r, func(p services.HandlerParams) gin.HandlerFunc {
-		return proxy.NewHandler(p.BaseURL, p.Path, serviceKey, client)
+		return proxy.NewHandler(up, p.BaseURL+p.Path)
 	})
 
-	r.NoRoute(proxy.NewCatchAllHandler("https://apis.data.go.kr", serviceKey, client, services.DirectPrefixes))
+	r.NoRoute(proxy.NewCatchAllHandler(up, "https://apis.data.go.kr", services.DirectPrefixes))
 
 	return r
 }

@@ -12,11 +12,6 @@ import (
 	"time"
 )
 
-const MaxRetries = 1
-
-// BackoffBaseMs is a var so tests can override it without timing flakiness.
-var BackoffBaseMs = 1000
-
 // Only fixed, client-safe failures cross the retry boundary.
 type upstreamFailure struct {
 	status  int
@@ -39,7 +34,7 @@ func contextFailure(err error) *upstreamFailure {
 }
 
 // fetchWithRetry retries on network errors and 5xx responses.
-func fetchWithRetry(client *http.Client, baseReq *http.Request) (*http.Response, *upstreamFailure) {
+func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, *upstreamFailure) {
 	parent := baseReq.Context()
 	var lastErr *upstreamFailure
 
@@ -54,7 +49,7 @@ func fetchWithRetry(client *http.Client, baseReq *http.Request) (*http.Response,
 		req := baseReq.Clone(httptrace.WithClientTrace(parent, trace))
 		log := slog.With("target", safeTarget(req), "attempt", attempt+1)
 
-		resp, err := client.Do(req)
+		resp, err := u.client.Do(req)
 		switch {
 		case err != nil:
 			log.Warn("upstream failure", "phase", phase.Load(), "err", failureReason(err))
@@ -79,9 +74,8 @@ func fetchWithRetry(client *http.Client, baseReq *http.Request) (*http.Response,
 		}
 
 		if attempt < MaxRetries {
-			backoff := time.Duration(BackoffBaseMs*(1<<attempt)) * time.Millisecond
 			select {
-			case <-time.After(backoff):
+			case <-time.After(u.backoff << attempt):
 			case <-parent.Done():
 				return nil, contextFailure(parent.Err())
 			}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kadragon/opendata-proxy/internal/proxy"
 )
@@ -15,17 +16,23 @@ type fakeTransport func(*http.Request) (*http.Response, error)
 
 func (f fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
+func TestWriteTimeoutOutlastsUpstreamBudget(t *testing.T) {
+	srv := newServer(":0", nil)
+	if srv.WriteTimeout != 23*time.Second || srv.WriteTimeout <= proxy.UpstreamBudget {
+		t.Fatalf("write timeout %v must stay 23s and exceed the upstream budget %v", srv.WriteTimeout, proxy.UpstreamBudget)
+	}
+}
+
 func TestWorkerRoutes(t *testing.T) {
 	var target string
-	client := proxy.NewClient()
-	client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+	up := proxy.NewUpstream("upstream", fakeTransport(func(r *http.Request) (*http.Response, error) {
 		target = r.URL.Path
 		if r.URL.Host != "apis.data.go.kr" || r.Header.Get("x-api-key") != "" || r.URL.RawQuery != "serviceKey=upstream" {
 			t.Error("unexpected upstream request")
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Set-Cookie": {"a=b"}, "Access-Control-Allow-Origin": {"*"}}, Body: io.NopCloser(strings.NewReader("ok"))}, nil
-	})
-	router := newRouter("worker", "upstream", client)
+	}))
+	router := newRouter("worker", up)
 	const route = "/B553457/cultureinfo/area2"
 	for _, tc := range []struct {
 		method, path, key, body string
@@ -59,11 +66,10 @@ func TestWorkerRoutes(t *testing.T) {
 }
 
 func TestTruncatedResponseAborts(t *testing.T) {
-	client := proxy.NewClient()
-	client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+	up := proxy.NewUpstream("upstream", fakeTransport(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(io.MultiReader(strings.NewReader("partial"), brokenBody{}))}, nil
-	})
-	router := newRouter("worker", "upstream", client)
+	}))
+	router := newRouter("worker", up)
 	req := httptest.NewRequestWithContext(t.Context(), "GET", "/BidPublicInfoService/getBidPblancListInfoServc", nil)
 	req.Header.Set("x-api-key", "worker")
 	defer func() {
@@ -82,8 +88,7 @@ func (brokenBody) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 func TestConcurrencyLimit(t *testing.T) {
 	started := make(chan struct{}, 33)
 	release := make(chan struct{})
-	client := proxy.NewClient()
-	client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+	up := proxy.NewUpstream("upstream", fakeTransport(func(r *http.Request) (*http.Response, error) {
 		started <- struct{}{}
 		select {
 		case <-release:
@@ -91,8 +96,8 @@ func TestConcurrencyLimit(t *testing.T) {
 			return nil, r.Context().Err()
 		}
 		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
-	})
-	router := newRouter("worker", "upstream", client)
+	}))
+	router := newRouter("worker", up)
 	call := func() int {
 		req := httptest.NewRequestWithContext(t.Context(), "GET", "/BidPublicInfoService/getBidPblancListInfoServc", nil)
 		req.Header.Set("x-api-key", "worker")

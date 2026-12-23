@@ -1,0 +1,141 @@
+package proxy
+
+import (
+	"bytes"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// StatusClientClosedRequest mirrors nginx's 499: the client went away before
+// the upstream response was ready, so any response body we write is moot.
+const StatusClientClosedRequest = 499
+
+const (
+	// MaxRetries is the number of attempts after the first one.
+	MaxRetries = 1
+
+	// Includes DNS, connect, TLS, headers and reading the response body.
+	attemptTimeout = 10 * time.Second
+	retryBackoff   = time.Second
+
+	// UpstreamBudget is the longest one request can spend upstream: every
+	// attempt plus the doubling backoff between them. A server must allow
+	// more than this to write a response, or it cuts off the 504.
+	UpstreamBudget = (MaxRetries+1)*attemptTimeout + (1<<MaxRetries-1)*retryBackoff
+)
+
+// Upstream forwards requests to data.go.kr. It owns the service key, the HTTP
+// client policy, retries and the time budget. Share one across all routes.
+type Upstream struct {
+	serviceKey string
+	client     *http.Client
+	backoff    time.Duration
+}
+
+// NewUpstream returns an Upstream sending through transport, or through the
+// bounded default transport when it is nil.
+func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
+	if transport == nil {
+		transport = &http.Transport{
+			MaxResponseHeaderBytes: 64 << 10,
+			MaxIdleConns:           200,
+			MaxIdleConnsPerHost:    200,
+			IdleConnTimeout:        90 * time.Second,
+			DialContext:            (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+			TLSHandshakeTimeout:    3 * time.Second,
+			ResponseHeaderTimeout:  10 * time.Second,
+		}
+	}
+	return &Upstream{
+		serviceKey: serviceKey,
+		client: &http.Client{
+			Timeout:       attemptTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			Transport:     transport,
+		},
+		backoff: retryBackoff,
+	}
+}
+
+// forward sends the inbound query to endpoint with the service key injected
+// and streams the result back.
+func (u *Upstream) forward(c *gin.Context, endpoint string) {
+	q := c.Request.URL.Query()
+	for k := range q {
+		if strings.EqualFold(k, "serviceKey") {
+			q.Del(k)
+		}
+	}
+	q.Set("serviceKey", u.serviceKey)
+
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, endpoint+"?"+q.Encode(), nil)
+	if err != nil {
+		slog.Error("build upstream request", "err", "invalid URL", "target", "[redacted]")
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+			"error":   "Internal Server Error",
+			"message": "Failed to build upstream request",
+		})
+		return
+	}
+	req.Header.Set("User-Agent", RandomUA())
+
+	resp, failure := u.fetchWithRetry(req)
+	if failure != nil {
+		c.AbortWithStatusJSON(failure.status, gin.H{"error": failure.title, "message": failure.message})
+		return
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("upstream failure", "target", safeTarget(req), "phase", "close", "err", failureReason(err))
+		}
+	}()
+
+	// Error pages may echo the entire request URI, including the service key.
+	var body io.Reader = resp.Body
+	if resp.StatusCode >= 400 {
+		const maxError = 64 << 10
+		data, readErr := io.ReadAll(io.LimitReader(body, maxError+1))
+		if readErr != nil {
+			abortBodyRead(c, req, readErr)
+			return
+		}
+		if len(data) > maxError || containsKey(string(data), u.serviceKey) {
+			c.AbortWithStatusJSON(resp.StatusCode, gin.H{"error": "Upstream request rejected"})
+			return
+		}
+		body = bytes.NewReader(data)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" || containsKey(ct, u.serviceKey) {
+		ct = "application/xml"
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
+	c.Header("Content-Type", ct)
+	c.Status(resp.StatusCode)
+
+	if _, err := io.Copy(c.Writer, body); err != nil {
+		abortBodyRead(c, req, err)
+	}
+}
+
+func abortBodyRead(c *gin.Context, req *http.Request, err error) {
+	slog.Warn("upstream failure", "target", safeTarget(req), "phase", "body", "err", failureReason(err))
+	if c.Writer.Written() {
+		// The status is committed. Abort instead of completing a truncated response.
+		panic(http.ErrAbortHandler)
+	}
+	c.Header("Content-Type", "application/json")
+	c.AbortWithStatusJSON(gatewayFailure(err).status, gin.H{"error": "Failed to read upstream response"})
+}
+
+func containsKey(value, key string) bool {
+	return key != "" && (strings.Contains(value, key) || strings.Contains(value, url.QueryEscape(key)))
+}
