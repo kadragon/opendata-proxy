@@ -8,6 +8,10 @@ from pathlib import Path
 TOOLS = Path(__file__).parent
 DOCS = ("architecture", "conventions", "delegation", "eval-criteria", "runbook", "workflows")
 CHECK_ERROR = "check could not run"
+GIN_LOGGERS = ("r := gin.Default()", "r.Use(gin.Logger())",
+               "r.Use(gin.LoggerWithWriter(os.Stdout))",
+               "r.Use(gin.LoggerWithConfig(gin.LoggerConfig{}))",
+               "r.Use(gin.LoggerWithFormatter(f))")
 
 
 class SweepTest(unittest.TestCase):
@@ -63,7 +67,11 @@ class SweepTest(unittest.TestCase):
                      'slog.Info("a",\n\t\t"k", proxy.scrubServiceKey(trim(raw), serviceKey))',
                      'slog.Info("a",\n\t\t"serviceKey", redactKey(serviceKey))',
                      'slog.Info("a",\n\t\tslog.String("serviceKey", redactKey(serviceKey)))',
-                     'slog.Info("a",\n\t\t"k", 1)\n\tuse(serviceKey)'):
+                     'slog.Info("a",\n\t\t"k", 1)\n\tuse(serviceKey)',
+                     'log := slog.With("serviceKey", redactKey(serviceKey))',
+                     'slog.With("k", redactKey(serviceKey)).Info("a", "k", scrubServiceKey(raw))',
+                     'slog.Log(ctx, slog.LevelInfo, "a", "k", redactKey(serviceKey))',
+                     'slog.LogAttrs(ctx, slog.LevelInfo, "a", slog.String("k", redactKey(serviceKey)))'):
             with self.subTest(line=line):
                 self.main(line)
                 code, output = self.sweep()
@@ -77,12 +85,24 @@ class SweepTest(unittest.TestCase):
                      'slog.Info("a",\n\t\t"k", redactKey(raw), "url", "?serviceKey="+raw)',
                      'log.Printf("safe=%s ?serviceKey=%s", redactKey(other), raw)',
                      'slog.Info("a",\n\t\tserviceKey, redactKey(serviceKey))',
-                     "r := gin.Default()", "r.Use(gin.Logger())",
-                     "r.Use(gin.LoggerWithWriter(os.Stdout))",
-                     "r.Use(gin.LoggerWithConfig(gin.LoggerConfig{}))",
-                     "r.Use(gin.LoggerWithFormatter(f))"):
+                     'slog.With("k", serviceKey)',
+                     'slog.With("k", serviceKey).Info("a")',
+                     'slog.With("k", 1).Info("a", "k", serviceKey)',
+                     'slog.Default().With("k", 1).WithGroup("g").Warn("a", "k", serviceKey)',
+                     'slog.Log(ctx, slog.LevelInfo, "a", "k", serviceKey)',
+                     'slog.LogAttrs(ctx, slog.LevelInfo, "a", slog.String("k", serviceKey))',
+                     *GIN_LOGGERS):
             with self.subTest(line=line):
                 self.main(line)
+                code, output = self.sweep()
+                self.assertEqual(code, 1, output)
+                self.assertIn(line, output)
+                self.assertNotIn(CHECK_ERROR, output)
+
+    def test_gin_loggers_in_internal_fail(self):
+        for line in GIN_LOGGERS:
+            with self.subTest(line=line):
+                self.write("internal/proxy/a.go", f"package proxy\n\nfunc a() {{\n\t{line}\n}}\n")
                 code, output = self.sweep()
                 self.assertEqual(code, 1, output)
                 self.assertIn(line, output)
