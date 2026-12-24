@@ -28,6 +28,9 @@ jobs:
       - name: Deploy script tests
         run: python3 -B -m unittest discover -s deploy
 
+      - name: Sweep script tests
+        run: python3 -B -m unittest discover -s tools
+
       - name: Convention sweep
         run: ./tools/sweep.sh
 
