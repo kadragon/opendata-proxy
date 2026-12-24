@@ -14,7 +14,8 @@ slashes to `DirectPrefixes` in `internal/services/registry.go` and cover it in
        AllowedPaths: []string{"/getMyData"},
    }
    ```
-2. Add `MyServiceSpec` to the `all` slice in `internal/services/registry.go`.
+2. Add `MyServiceSpec` to the `all` slice in `internal/services/registry.go`
+   and cover its route in `TestWorkerRoutes`.
 3. Done. No changes to `cmd/server/main.go` needed.
 
 **Never** put two `ServiceSpec` vars in the same file.

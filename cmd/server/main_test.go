@@ -76,6 +76,7 @@ func TestWorkerRoutes(t *testing.T) {
 		{"GET", "/1230000/ao/PubDataOpnStdService/getDataSetOpnStdBidPblancInfo", "worker", "", 404, ""},
 		{"GET", "/B553457/cultureinfo0/area2", "worker", "", 404, ""},
 		{"GET", "/unknown/service/list", "worker", "", 404, ""},
+		{"GET", "/BidPublicInfoService/nonexistent", "worker", "", 404, ""},
 		{"GET", route + "?q=" + strings.Repeat("x", 8192), "worker", "", 414, ""},
 		{"GET", "/BidPublicInfoService/getBidPblancListInfoServc", "worker", "payload", 413, ""},
 	} {
