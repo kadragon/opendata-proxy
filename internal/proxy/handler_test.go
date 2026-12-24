@@ -93,6 +93,9 @@ func TestHandler_MalformedQueryRejected(t *testing.T) {
 		if rec.Code != tc.want || (calls.Load() == 1) != (tc.want == http.StatusOK) {
 			t.Errorf("%s: status %d after %d upstream calls, want %d", tc.query, rec.Code, calls.Load(), tc.want)
 		}
+		if got := rec.Body.String(); tc.want == http.StatusBadRequest && got != `{"error":"Bad Request","message":"Malformed query string"}` {
+			t.Errorf("%s: unexpected 400 response: %s", tc.query, got)
+		}
 	}
 }
 
@@ -290,6 +293,9 @@ func TestForward_RequestBuildFailureLogsRedacted(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("want 500, got %d", rec.Code)
 	}
+	if got := rec.Body.String(); got != `{"error":"Internal Server Error","message":"Failed to build upstream request"}` {
+		t.Fatalf("unexpected 500 response: %s", got)
+	}
 	logOut := buf.String()
 	if logOut == "" {
 		t.Fatal("expected an error log on request build failure")
@@ -325,7 +331,7 @@ func TestHandler_ReflectedKey(t *testing.T) {
 	defer s.Close()
 	rec := httptest.NewRecorder()
 	newHandlerEngine(s).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/svc/getThing", nil))
-	if rec.Code != 400 || strings.Contains(rec.Body.String(), "test-svc-key") {
+	if rec.Code != 400 || rec.Body.String() != `{"error":"Upstream request rejected"}` {
 		t.Fatal("failed to sanitize upstream error")
 	}
 }

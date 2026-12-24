@@ -23,7 +23,7 @@ slashes to `DirectPrefixes` in `internal/services/registry.go` and cover it in
 
 - Use `fmt.Errorf("context: %w", err)` for wrapping — never `errors.New` when wrapping.
 - `golangci-lint` enforces `errorlint` (unwrapped errors in switch/if) and `nilerr` (returning nil error when err != nil).
-- HTTP handler errors: use `c.JSON(status, gin.H{"error": msg})` and `return` immediately.
+- HTTP handler errors in `internal/proxy`: call `abortJSON(c, status, message)` and `return` immediately. It sets the title from the status.
 
 ## Context Usage
 

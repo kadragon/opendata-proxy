@@ -69,6 +69,9 @@ func TestBodyHang(t *testing.T) {
 	if rec.Code != 504 {
 		t.Fatalf("expected 504, got %d", rec.Code)
 	}
+	if got := rec.Body.String(); got != `{"error":"Failed to read upstream response"}` {
+		t.Fatalf("unexpected 504 response: %s", got)
+	}
 }
 
 func TestRedirectBlocked(t *testing.T) {

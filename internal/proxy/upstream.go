@@ -13,10 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// StatusClientClosedRequest mirrors nginx's 499: the client went away before
-// the upstream response was ready, so any response body we write is moot.
-const StatusClientClosedRequest = 499
-
 const (
 	// MaxRetries is the number of attempts after the first one.
 	MaxRetries = 1
@@ -70,10 +66,7 @@ func (u *Upstream) forward(c *gin.Context, endpoint string) {
 	// URL.Query drops parameters it cannot parse, which would silently widen a search.
 	q, err := url.ParseQuery(c.Request.URL.RawQuery)
 	if err != nil {
-		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
-			"error":   "Bad Request",
-			"message": "Malformed query string",
-		})
+		abortJSON(c, http.StatusBadRequest, "Malformed query string")
 		return
 	}
 	for k := range q {
@@ -86,17 +79,14 @@ func (u *Upstream) forward(c *gin.Context, endpoint string) {
 	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, endpoint+"?"+q.Encode(), nil)
 	if err != nil {
 		slog.Error("build upstream request", "err", "invalid URL", "target", "[redacted]")
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
-			"error":   "Internal Server Error",
-			"message": "Failed to build upstream request",
-		})
+		abortJSON(c, http.StatusInternalServerError, "Failed to build upstream request")
 		return
 	}
 	req.Header.Set("User-Agent", RandomUA())
 
 	resp, failure := u.fetchWithRetry(req)
 	if failure != nil {
-		c.AbortWithStatusJSON(failure.status, gin.H{"error": failure.title, "message": failure.message})
+		abortJSON(c, failure.status, failure.message)
 		return
 	}
 	defer func() {

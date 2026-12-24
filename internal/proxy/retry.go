@@ -15,14 +15,13 @@ import (
 // Only fixed, client-safe failures cross the retry boundary.
 type upstreamFailure struct {
 	status  int
-	title   string
 	message string
 }
 
 var (
-	badGateway     = &upstreamFailure{http.StatusBadGateway, "Bad Gateway", "Unable to process request"}
-	gatewayTimeout = &upstreamFailure{http.StatusGatewayTimeout, "Gateway Timeout", "Request timed out"}
-	clientClosed   = &upstreamFailure{StatusClientClosedRequest, "Client Closed Request", "Request canceled by client"}
+	badGateway     = &upstreamFailure{http.StatusBadGateway, "Unable to process request"}
+	gatewayTimeout = &upstreamFailure{http.StatusGatewayTimeout, "Request timed out"}
+	clientClosed   = &upstreamFailure{StatusClientClosedRequest, "Request canceled by client"}
 )
 
 // Only cancellation of the inbound request counts as a client disconnect.
