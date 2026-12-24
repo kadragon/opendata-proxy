@@ -10,7 +10,7 @@ DOCS = ("architecture", "conventions", "delegation", "eval-criteria", "runbook",
 CHECK_ERROR = "check could not run"
 
 
-class KeyLeakCheck(unittest.TestCase):
+class SweepTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -83,6 +83,25 @@ class KeyLeakCheck(unittest.TestCase):
                 code, output = self.sweep()
                 self.assertEqual(code, 1, output)
                 self.assertIn(CHECK_ERROR, output)
+
+    def test_failing_gofmt_fails(self):
+        self.stub("gofmt", "exit 127")
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn(CHECK_ERROR, output)
+
+    def test_failing_spec_count_fails(self):
+        self.fail_grep("-c ServiceSpec")
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn(CHECK_ERROR, output)
+
+    def test_file_without_spec_fails(self):
+        self.write("internal/services/b.go", "package services\n")
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn("found 0", output)
+        self.assertNotIn(CHECK_ERROR, output)
 
 
 if __name__ == "__main__":

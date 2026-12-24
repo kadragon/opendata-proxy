@@ -63,7 +63,7 @@ for file in internal/services/*.go; do
   if [ "$filename" = "registry.go" ] || [ "${filename%_test.go}" != "$filename" ]; then
     continue
   fi
-  count=$(grep -c "ServiceSpec{" "$file" || true)
+  count=$(search -c "ServiceSpec{" "$file") || { check_error "ServiceSpec count for $file"; continue; }
   if [ "$count" -ne 1 ]; then
     echo "❌ Error: $file must contain exactly one ServiceSpec definition, found $count"
     FAILED=1
@@ -95,7 +95,7 @@ done
 
 # 6. Go Formatting check
 echo "Checking Go formatting..."
-fmt_output=$(gofmt -l cmd/ internal/ || true)
+fmt_output=$(gofmt -l cmd/ internal/) || check_error "Go formatting"
 if [ -n "$fmt_output" ]; then
   echo "❌ Error: The following files are not formatted with gofmt:"
   echo "$fmt_output"
