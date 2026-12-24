@@ -32,14 +32,14 @@ if [ -n "$leaks" ]; then
   FAILED=1
 fi
 
-default_uses=$(search -rn 'gin.Default()' cmd/) || check_error "gin.Default()"
+default_uses=$(search -rn 'gin.Default()' cmd/ internal/) || check_error "gin.Default()"
 if [ -n "$default_uses" ]; then
   echo "❌ Error: Do not use gin.Default() because it includes the default logger which logs raw query parameters (and leaks DATAGOKR_SERVICEKEY). Use gin.New() instead."
   echo "$default_uses"
   FAILED=1
 fi
 
-logger_uses=$(search -rnE 'gin\.Logger(With(Writer|Config|Formatter))?\(' cmd/) || check_error "gin logger"
+logger_uses=$(search -rnE 'gin\.Logger(With(Writer|Config|Formatter))?\(' cmd/ internal/) || check_error "gin logger"
 if [ -n "$logger_uses" ]; then
   echo "❌ Error: Do not use gin.Logger() or its LoggerWith* variants, which can log raw query parameters. Use gin.New() and custom recovery middleware without default logging."
   echo "$logger_uses"

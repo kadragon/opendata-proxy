@@ -8,6 +8,10 @@ from pathlib import Path
 TOOLS = Path(__file__).parent
 DOCS = ("architecture", "conventions", "delegation", "eval-criteria", "runbook", "workflows")
 CHECK_ERROR = "check could not run"
+GIN_LOGGERS = ("r := gin.Default()", "r.Use(gin.Logger())",
+               "r.Use(gin.LoggerWithWriter(os.Stdout))",
+               "r.Use(gin.LoggerWithConfig(gin.LoggerConfig{}))",
+               "r.Use(gin.LoggerWithFormatter(f))")
 
 
 class SweepTest(unittest.TestCase):
@@ -87,12 +91,18 @@ class SweepTest(unittest.TestCase):
                      'slog.Default().With("k", 1).WithGroup("g").Warn("a", "k", serviceKey)',
                      'slog.Log(ctx, slog.LevelInfo, "a", "k", serviceKey)',
                      'slog.LogAttrs(ctx, slog.LevelInfo, "a", slog.String("k", serviceKey))',
-                     "r := gin.Default()", "r.Use(gin.Logger())",
-                     "r.Use(gin.LoggerWithWriter(os.Stdout))",
-                     "r.Use(gin.LoggerWithConfig(gin.LoggerConfig{}))",
-                     "r.Use(gin.LoggerWithFormatter(f))"):
+                     *GIN_LOGGERS):
             with self.subTest(line=line):
                 self.main(line)
+                code, output = self.sweep()
+                self.assertEqual(code, 1, output)
+                self.assertIn(line, output)
+                self.assertNotIn(CHECK_ERROR, output)
+
+    def test_gin_loggers_in_internal_fail(self):
+        for line in GIN_LOGGERS:
+            with self.subTest(line=line):
+                self.write("internal/proxy/a.go", f"package proxy\n\nfunc a() {{\n\t{line}\n}}\n")
                 code, output = self.sweep()
                 self.assertEqual(code, 1, output)
                 self.assertIn(line, output)
