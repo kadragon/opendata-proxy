@@ -17,7 +17,7 @@ import (
 func TestClientHang(t *testing.T) {
 	up := NewUpstream("secret", nil)
 	tr := up.client.Transport.(*http.Transport)
-	if tr.DialContext == nil || tr.TLSHandshakeTimeout <= 0 || tr.TLSHandshakeTimeout > 3*time.Second || up.client.Timeout <= 0 || up.client.Timeout*(MaxRetries+1)+up.backoff != UpstreamBudget {
+	if tr.DialContext == nil || tr.TLSHandshakeTimeout <= 0 || tr.TLSHandshakeTimeout > 3*time.Second || up.client.Timeout <= 0 || up.client.Timeout*(MaxRetries+1)+up.backoff*MaxRetries != UpstreamBudget {
 		t.Fatal("dial, TLS and total retry budget must be bounded")
 	}
 	// A plain TCP peer reads the ClientHello but never completes TLS.

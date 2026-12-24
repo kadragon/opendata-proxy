@@ -24,9 +24,9 @@ const (
 	retryBackoff   = time.Second
 
 	// UpstreamBudget is the longest one request can spend upstream: every
-	// attempt plus the doubling backoff between them. A server must allow
+	// attempt plus the backoff between them. A server must allow
 	// more than this to write a response, or it cuts off the 504.
-	UpstreamBudget = (MaxRetries+1)*attemptTimeout + (1<<MaxRetries-1)*retryBackoff
+	UpstreamBudget = (MaxRetries+1)*attemptTimeout + MaxRetries*retryBackoff
 )
 
 // Upstream forwards requests to data.go.kr. It owns the host, the service key
