@@ -61,7 +61,10 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
 
     def test_leaks_fail(self):
-        for line in ('slog.Info("a", "k", serviceKey)', "r := gin.Default()", "r.Use(gin.Logger())"):
+        for line in ('slog.Info("a", "k", serviceKey)', "r := gin.Default()", "r.Use(gin.Logger())",
+                     "r.Use(gin.LoggerWithWriter(os.Stdout))",
+                     "r.Use(gin.LoggerWithConfig(gin.LoggerConfig{}))",
+                     "r.Use(gin.LoggerWithFormatter(f))"):
             with self.subTest(line=line):
                 self.main(line)
                 code, output = self.sweep()
@@ -77,7 +80,7 @@ class SweepTest(unittest.TestCase):
         self.assertIn(CHECK_ERROR, output)
 
     def test_failing_grep_fails(self):
-        for argument in ("(log|slog)", "-E ([sS]erviceKey", "gin.Default()", "gin.Logger()"):
+        for argument in ("(log|slog)", "-E ([sS]erviceKey", "gin.Default()", r"gin\.Logger"):
             with self.subTest(argument=argument):
                 self.fail_grep(argument)
                 code, output = self.sweep()

@@ -23,7 +23,7 @@ check_error() {
 
 # 1. Golden Principle 1: Service keys never in logs
 # Verify no direct logging of serviceKey, authKey, DATAGOKR_SERVICEKEY, AUTH_API_KEY
-# Ensure gin.Default() or gin.Logger() (which leak path parameters including service keys) are not used
+# Ensure gin.Default(), gin.Logger() or gin.LoggerWith*() (which can leak path parameters including service keys) are not used
 echo "Checking for sensitive key leak in logs..."
 leaks=$(search -rnE '(log|slog)\.(Print|Fatal|Panic|Info|Warn|Error|Debug)[a-zA-Z]*\(.*([sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY).*\)' cmd/ internal/ \
   | perl -pe 's/\b(?:scrub[A-Za-z]*Key|redact[A-Za-z]+)\s*\([^)]*\)//g' \
@@ -41,9 +41,9 @@ if [ -n "$default_uses" ]; then
   FAILED=1
 fi
 
-logger_uses=$(search -rn 'gin.Logger()' cmd/) || check_error "gin.Logger()"
+logger_uses=$(search -rnE 'gin\.Logger(With(Writer|Config|Formatter))?\(' cmd/) || check_error "gin logger"
 if [ -n "$logger_uses" ]; then
-  echo "❌ Error: Do not use gin.Logger() which logs raw query parameters. Use gin.New() and custom recovery middleware without default logging."
+  echo "❌ Error: Do not use gin.Logger() or its LoggerWith* variants, which can log raw query parameters. Use gin.New() and custom recovery middleware without default logging."
   echo "$logger_uses"
   FAILED=1
 fi
