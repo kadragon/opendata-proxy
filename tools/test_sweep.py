@@ -1,0 +1,89 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SWEEP = Path(__file__).with_name("sweep.sh")
+DOCS = ("architecture", "conventions", "delegation", "eval-criteria", "runbook", "workflows")
+CHECK_ERROR = "check could not run"
+
+
+class KeyLeakCheck(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "repo"
+        self.bin = Path(tmp.name) / "bin"
+        self.bin.mkdir()
+        self.write("tools/sweep.sh", SWEEP.read_text())
+        self.write("AGENTS.md", "rules\n")
+        for doc in DOCS:
+            self.write(f"docs/{doc}.md", "doc\n")
+        self.write("internal/services/a.go", "var A = ServiceSpec{}\n")
+        self.main()
+        # The Go checks are not under test, and `go test` here would be slow.
+        self.stub("go", "exit 0")
+        self.stub("gofmt", "exit 0")
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def main(self, line=""):
+        self.write("cmd/server/main.go", f"r.Use(proxy.AuthMiddleware(k))\n{line}\n")
+
+    def stub(self, name, body):
+        path = self.bin / name
+        path.write_text(f"#!/bin/bash\n{body}\n")
+        path.chmod(0o755)
+
+    def fail_grep(self, argument):
+        """Make only the grep call whose arguments contain `argument` exit 2."""
+        self.stub("grep", f"case \"$*\" in *'{argument}'*) exit 2;; esac\n"
+                          f"exec '{shutil.which('grep')}' \"$@\"")
+
+    def sweep(self):
+        env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
+        result = subprocess.run(["bash", str(self.root / "tools/sweep.sh")], env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        return result.returncode, result.stdout
+
+    def test_clean_tree_passes(self):
+        code, output = self.sweep()
+        self.assertEqual(code, 0, output)
+
+    def test_redacted_key_passes(self):
+        self.main('slog.Info("a", "k", redactKey(serviceKey))')
+        code, output = self.sweep()
+        self.assertEqual(code, 0, output)
+
+    def test_leaks_fail(self):
+        for line in ('slog.Info("a", "k", serviceKey)', "r := gin.Default()", "r.Use(gin.Logger())"):
+            with self.subTest(line=line):
+                self.main(line)
+                code, output = self.sweep()
+                self.assertEqual(code, 1, output)
+                self.assertIn(line, output)
+                self.assertNotIn(CHECK_ERROR, output)
+
+    def test_failing_perl_fails(self):
+        self.main('slog.Info("a", "k", serviceKey)')
+        self.stub("perl", "exit 127")
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn(CHECK_ERROR, output)
+
+    def test_failing_grep_fails(self):
+        for argument in ("(log|slog)", "-E ([sS]erviceKey", "gin.Default()", "gin.Logger()"):
+            with self.subTest(argument=argument):
+                self.fail_grep(argument)
+                code, output = self.sweep()
+                self.assertEqual(code, 1, output)
+                self.assertIn(CHECK_ERROR, output)
+
+
+if __name__ == "__main__":
+    unittest.main()

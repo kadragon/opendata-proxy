@@ -9,28 +9,42 @@ echo "=== Running Harness & Convention Sweep Checks ==="
 
 FAILED=0
 
+# grep, except that finding no match (exit 1) is a success; real errors still fail
+search() {
+  local status=0
+  grep "$@" || status=$?
+  [ "$status" -eq 1 ] || return "$status"
+}
+
+check_error() {
+  echo "❌ Error: The $1 check could not run: a tool it needs failed."
+  FAILED=1
+}
+
 # 1. Golden Principle 1: Service keys never in logs
 # Verify no direct logging of serviceKey, authKey, DATAGOKR_SERVICEKEY, AUTH_API_KEY
 # Ensure gin.Default() or gin.Logger() (which leak path parameters including service keys) are not used
 echo "Checking for sensitive key leak in logs..."
-leaks=$(grep -rnE '(log|slog)\.(Print|Fatal|Panic|Info|Warn|Error|Debug)[a-zA-Z]*\(.*([sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY).*\)' cmd/ internal/ \
+leaks=$(search -rnE '(log|slog)\.(Print|Fatal|Panic|Info|Warn|Error|Debug)[a-zA-Z]*\(.*([sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY).*\)' cmd/ internal/ \
   | perl -pe 's/\b(?:scrub[A-Za-z]*Key|redact[A-Za-z]+)\s*\([^)]*\)//g' \
-  | grep -E '([sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY)' || true)
+  | search -E '([sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY)') || check_error "sensitive key logging"
 if [ -n "$leaks" ]; then
   echo "❌ Error: Code contains direct logging of sensitive keys."
   echo "$leaks"
   FAILED=1
 fi
 
-if grep -rn 'gin.Default()' cmd/ > /dev/null 2>&1; then
+default_uses=$(search -rn 'gin.Default()' cmd/) || check_error "gin.Default()"
+if [ -n "$default_uses" ]; then
   echo "❌ Error: Do not use gin.Default() because it includes the default logger which logs raw query parameters (and leaks DATAGOKR_SERVICEKEY). Use gin.New() instead."
-  grep -rn 'gin.Default()' cmd/ || true
+  echo "$default_uses"
   FAILED=1
 fi
 
-if grep -rn 'gin.Logger()' cmd/ > /dev/null 2>&1; then
+logger_uses=$(search -rn 'gin.Logger()' cmd/) || check_error "gin.Logger()"
+if [ -n "$logger_uses" ]; then
   echo "❌ Error: Do not use gin.Logger() which logs raw query parameters. Use gin.New() and custom recovery middleware without default logging."
-  grep -rn 'gin.Logger()' cmd/ || true
+  echo "$logger_uses"
   FAILED=1
 fi
 
