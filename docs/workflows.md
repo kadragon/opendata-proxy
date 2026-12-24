@@ -46,7 +46,7 @@ Write or update `docs/`. Ground every claim in current code. Never modify produc
 Run between features:
 
 ```bash
-bash tools/sweep.sh  # if created; otherwise manual checks below
+bash tools/sweep.sh
 ```
 
 Manual checks:
@@ -67,4 +67,4 @@ For multi-session work, write `handoff-{feature}.md` at the **start** of the ses
 
 ## Sweep Trigger Policy
 
-**Manual** — run `bash tools/sweep.sh` between features. No automated hook (repo is small enough that manual cadence is sufficient). Record any sweep findings in `tasks.md`.
+**Automatic** — `tools/sweep.sh` runs in the lefthook pre-commit hook (after `lefthook install`) and in CI. Run the manual checks above between features and file findings as `task-queue` GitHub issues.

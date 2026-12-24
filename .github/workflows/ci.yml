@@ -25,6 +25,12 @@ jobs:
       - name: Test
         run: go test ./... -race
 
+      - name: Deploy script tests
+        run: python3 -B -m unittest discover -s deploy
+
+      - name: Convention sweep
+        run: ./tools/sweep.sh
+
       - name: Lint
         uses: golangci/golangci-lint-action@v7
         with:
