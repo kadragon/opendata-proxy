@@ -19,6 +19,7 @@ import (
 var (
 	keyName   = regexp.MustCompile(`[sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY`)
 	logMethod = regexp.MustCompile(`^(Print|Fatal|Panic|Info|Warn|Error|Debug)`)
+	fieldName = regexp.MustCompile("^[\"`][A-Za-z0-9_.-]+[\"`]$")
 	helper    = regexp.MustCompile(`^(scrub[A-Za-z]*Key|redact[A-Za-z]+)$`)
 )
 
@@ -66,7 +67,7 @@ func isLogCall(call *ast.CallExpr) bool {
 
 func passesKey(call *ast.CallExpr) bool {
 	found := false
-	labels := map[ast.Node]bool{} // arguments that only name the redacted value after them
+	labels := map[ast.Node]bool{} // arguments directly followed by a redacted value
 	ast.Inspect(call, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
@@ -81,7 +82,8 @@ func passesKey(call *ast.CallExpr) bool {
 		case *ast.Ident:
 			found = found || keyName.MatchString(n.Name)
 		case *ast.BasicLit:
-			found = found || !labels[n] && keyName.MatchString(n.Value)
+			isLabel := labels[n] && fieldName.MatchString(n.Value)
+			found = found || !isLabel && keyName.MatchString(n.Value)
 		}
 		return !found
 	})

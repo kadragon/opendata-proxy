@@ -75,6 +75,7 @@ class SweepTest(unittest.TestCase):
                      'log.Printf(\n\t\t"%s :) %s",\n\t\tredactKey(serviceKey),\n\t\tcfg.authKey,\n\t)',
                      'slog.Info("a",\n\t\t"k", os.Getenv("AUTH_API_KEY"))',
                      'slog.Info("a",\n\t\t"k", redactKey(raw), "url", "?serviceKey="+raw)',
+                     'log.Printf("safe=%s ?serviceKey=%s", redactKey(other), raw)',
                      'slog.Info("a",\n\t\tserviceKey, redactKey(serviceKey))',
                      "r := gin.Default()", "r.Use(gin.Logger())",
                      "r.Use(gin.LoggerWithWriter(os.Stdout))",
