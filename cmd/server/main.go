@@ -95,8 +95,8 @@ func newRouter(authKey string, up *proxy.Upstream) *gin.Engine {
 
 	r.Use(proxy.AuthMiddleware(authKey), proxy.RequestLimits())
 
-	services.RegisterAll(r, func(p services.HandlerParams) gin.HandlerFunc {
-		return proxy.NewHandler(up, p.BaseURL+p.Path)
+	services.RegisterAll(r, func(endpoint string) gin.HandlerFunc {
+		return proxy.NewHandler(up, endpoint)
 	})
 
 	r.NoRoute(proxy.NewCatchAllHandler(up, "https://apis.data.go.kr", services.DirectPrefixes))

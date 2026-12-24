@@ -10,15 +10,8 @@ type ServiceSpec struct {
 	AllowedPaths []string
 }
 
-// HandlerParams carries the named inputs for constructing a proxy handler,
-// preventing silent swaps between same-typed positional arguments.
-type HandlerParams struct {
-	BaseURL string
-	Path    string
-}
-
-// HandlerFactory constructs a gin.HandlerFunc for a proxied upstream path.
-type HandlerFactory func(HandlerParams) gin.HandlerFunc
+// HandlerFactory constructs a gin.HandlerFunc for one upstream endpoint URL.
+type HandlerFactory func(endpoint string) gin.HandlerFunc
 
 var all = []ServiceSpec{
 	BidPublicInfoSpec,
@@ -34,7 +27,7 @@ func RegisterAll(r *gin.Engine, factory HandlerFactory) {
 	for _, s := range all {
 		grp := r.Group(s.MountPath)
 		for _, p := range s.AllowedPaths {
-			grp.GET(p, factory(HandlerParams{BaseURL: s.BaseURL, Path: p}))
+			grp.GET(p, factory(s.BaseURL+p))
 		}
 	}
 }
