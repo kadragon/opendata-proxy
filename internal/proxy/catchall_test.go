@@ -11,24 +11,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const catchAllAuthKey = "test-auth-key"
-
+// newCatchAllEngine serves only the fallback. Auth, limits and /health belong to
+// the server's router, which cmd/server tests directly.
 func newCatchAllEngine(upstream *httptest.Server) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-
-	r.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-	r.Use(AuthMiddleware(catchAllAuthKey))
 	r.NoRoute(NewCatchAllHandler(fastUpstream(), upstream.URL, []string{"/B553457/cultureinfo/"}))
 	return r
 }
 
 func catchAllRequest(method, target string) *http.Request {
-	req := httptest.NewRequestWithContext(context.Background(), method, target, nil)
-	req.Header.Set("x-api-key", catchAllAuthKey)
-	return req
+	return httptest.NewRequestWithContext(context.Background(), method, target, nil)
 }
 
 func TestCatchAll_ProxiesAllowedPathAndInjectsServiceKey(t *testing.T) {
@@ -59,27 +52,6 @@ func TestCatchAll_ProxiesAllowedPathAndInjectsServiceKey(t *testing.T) {
 	}
 	if rec.Body.String() != "<ok/>" {
 		t.Fatalf("wrong body: %s", rec.Body.String())
-	}
-}
-
-func TestCatchAll_RequiresAuth(t *testing.T) {
-	var calls atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls.Add(1)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer upstream.Close()
-
-	r := newCatchAllEngine(upstream)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(context.Background(), "GET", "/B553457/cultureinfo/getThing", nil)
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("want 401, got %d", rec.Code)
-	}
-	if calls.Load() != 0 {
-		t.Fatalf("upstream must not be called without auth: got %d calls", calls.Load())
 	}
 }
 
@@ -193,22 +165,6 @@ func TestCatchAll_NonGETMethodNotAllowed(t *testing.T) {
 	}
 	if calls.Load() != 0 {
 		t.Fatalf("upstream must not be called for POST: got %d calls", calls.Load())
-	}
-}
-
-func TestCatchAll_HealthRemainsOpen(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer upstream.Close()
-
-	r := newCatchAllEngine(upstream)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(context.Background(), "GET", "/health", nil)
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/health must not require auth: got %d", rec.Code)
 	}
 }
 
