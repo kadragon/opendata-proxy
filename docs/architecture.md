@@ -59,7 +59,8 @@ cmd/server → internal/services
 5. `fetchWithRetry` retries network errors before streaming and 5xx once
    after 1s. Caller cancellation interrupts backoff. The total upstream
    budget is 21s (`UpstreamBudget`), and the server write timeout is derived
-   from it plus 2s. HTTP 4xx is never retried.
+   from it plus 2s. Shutdown waits as long as the write timeout, within the
+   30s Compose `stop_grace_period`. HTTP 4xx is never retried.
 6. Only Content-Type is copied. Oversized or key-reflecting 4xx payloads
    are replaced with a generic error. Stream failures before output return
    502 or 504. A partial response aborts the connection.
