@@ -100,14 +100,12 @@ func TestFetchWithRetry_Timeout(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	client := &http.Client{
-		Transport: &http.Transport{
-			ResponseHeaderTimeout: 50 * time.Millisecond,
-		},
-	}
+	// The attempt timeout is the only bound on waiting for headers.
+	up := fastUpstream()
+	up.client.Timeout = 50 * time.Millisecond
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	_, err := testUpstream(client).fetchWithRetry(req)
+	_, err := up.fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected timeout error")
 	}
