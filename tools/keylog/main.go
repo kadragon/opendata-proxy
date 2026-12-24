@@ -66,22 +66,31 @@ func isLogCall(call *ast.CallExpr) bool {
 
 func passesKey(call *ast.CallExpr) bool {
 	found := false
-	for _, arg := range call.Args {
-		ast.Inspect(arg, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.CallExpr:
-				if helper.MatchString(name(n.Fun)) {
-					return false
-				}
-			case *ast.Ident:
-				found = found || keyName.MatchString(n.Name)
-			case *ast.BasicLit:
-				found = found || keyName.MatchString(n.Value)
+	labels := map[ast.Node]bool{} // arguments that only name the redacted value after them
+	ast.Inspect(call, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if isHelperCall(n) {
+				return false
 			}
-			return !found
-		})
-	}
+			for i, arg := range n.Args {
+				if i > 0 && isHelperCall(arg) {
+					labels[n.Args[i-1]] = true
+				}
+			}
+		case *ast.Ident:
+			found = found || keyName.MatchString(n.Name)
+		case *ast.BasicLit:
+			found = found || !labels[n] && keyName.MatchString(n.Value)
+		}
+		return !found
+	})
 	return found
+}
+
+func isHelperCall(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	return ok && helper.MatchString(name(call.Fun))
 }
 
 // name returns the last identifier of a plain or qualified name, else "".

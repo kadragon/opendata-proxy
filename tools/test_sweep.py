@@ -61,6 +61,8 @@ class SweepTest(unittest.TestCase):
         for line in ('slog.Info("a", "k", redactKey(serviceKey))',
                      'slog.Info("a",\n\t\t"k", redactKey(\n\t\t\tserviceKey,\n\t\t))',
                      'slog.Info("a",\n\t\t"k", proxy.scrubServiceKey(trim(raw), serviceKey))',
+                     'slog.Info("a",\n\t\t"serviceKey", redactKey(serviceKey))',
+                     'slog.Info("a",\n\t\tslog.String("serviceKey", redactKey(serviceKey)))',
                      'slog.Info("a",\n\t\t"k", 1)\n\tuse(serviceKey)'):
             with self.subTest(line=line):
                 self.main(line)
@@ -72,6 +74,8 @@ class SweepTest(unittest.TestCase):
                      'slog.Info("a",\n\t\t"k", serviceKey)',
                      'log.Printf(\n\t\t"%s :) %s",\n\t\tredactKey(serviceKey),\n\t\tcfg.authKey,\n\t)',
                      'slog.Info("a",\n\t\t"k", os.Getenv("AUTH_API_KEY"))',
+                     'slog.Info("a",\n\t\t"k", redactKey(raw), "url", "?serviceKey="+raw)',
+                     'slog.Info("a",\n\t\tserviceKey, redactKey(serviceKey))',
                      "r := gin.Default()", "r.Use(gin.Logger())",
                      "r.Use(gin.LoggerWithWriter(os.Stdout))",
                      "r.Use(gin.LoggerWithConfig(gin.LoggerConfig{}))",
