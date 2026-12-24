@@ -16,6 +16,15 @@ import (
 	"github.com/kadragon/opendata-proxy/internal/services"
 )
 
+const (
+	// Leave time to write the 504 once the upstream budget is spent.
+	writeTimeout = proxy.UpstreamBudget + 2*time.Second
+
+	// Let requests accepted before SIGTERM finish. stop_grace_period in
+	// docker-compose.yaml must stay longer, or Docker kills the process first.
+	shutdownTimeout = writeTimeout
+)
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
@@ -53,7 +62,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		cancel()
 		slog.Error("forced shutdown", "err", err)
@@ -73,12 +82,11 @@ func mustEnv(k string) string {
 
 func newServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
-		Addr:           addr,
-		Handler:        handler,
-		MaxHeaderBytes: 32 << 10,
-		ReadTimeout:    10 * time.Second,
-		// Leave time to write the 504 once the upstream budget is spent.
-		WriteTimeout:      proxy.UpstreamBudget + 2*time.Second,
+		Addr:              addr,
+		Handler:           handler,
+		MaxHeaderBytes:    32 << 10,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       60 * time.Second,
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -6,6 +6,8 @@ services:
     env_file: ./proxy.env
     environment:
       GOMEMLIMIT: 192MiB
+    # Must exceed shutdownTimeout in cmd/server/main.go.
+    stop_grace_period: 30s
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

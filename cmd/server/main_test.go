@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +22,29 @@ func TestWriteTimeoutOutlastsUpstreamBudget(t *testing.T) {
 	srv := newServer(":0", nil)
 	if srv.WriteTimeout != 23*time.Second || srv.WriteTimeout <= proxy.UpstreamBudget {
 		t.Fatalf("write timeout %v must stay 23s and exceed the upstream budget %v", srv.WriteTimeout, proxy.UpstreamBudget)
+	}
+}
+
+// A deploy must not cut off requests that the server accepted before SIGTERM.
+func TestShutdownOutlastsRequests(t *testing.T) {
+	if wt := newServer(":0", nil).WriteTimeout; shutdownTimeout < wt {
+		t.Errorf("shutdown timeout %v must cover the write timeout %v", shutdownTimeout, wt)
+	}
+
+	compose, err := os.ReadFile("../../docker-compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^    stop_grace_period: (\S+)$`).FindSubmatch(compose)
+	if m == nil {
+		t.Fatal("docker-compose.yaml sets no stop_grace_period")
+	}
+	grace, err := time.ParseDuration(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grace <= shutdownTimeout {
+		t.Errorf("stop_grace_period %v must exceed the shutdown timeout %v", grace, shutdownTimeout)
 	}
 }
 
