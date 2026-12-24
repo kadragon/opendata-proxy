@@ -74,7 +74,7 @@ func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, *upstr
 
 		if attempt < MaxRetries {
 			select {
-			case <-time.After(u.backoff << attempt):
+			case <-time.After(u.backoff):
 			case <-parent.Done():
 				return nil, contextFailure(parent.Err())
 			}

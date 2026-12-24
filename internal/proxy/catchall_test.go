@@ -15,8 +15,10 @@ import (
 // the server's router, which cmd/server tests directly.
 func newCatchAllEngine(upstream *httptest.Server) *gin.Engine {
 	gin.SetMode(gin.TestMode)
+	up := fastUpstream()
+	up.baseURL = upstream.URL
 	r := gin.New()
-	r.NoRoute(NewCatchAllHandler(fastUpstream(), upstream.URL, []string{"/B553457/cultureinfo/"}))
+	r.NoRoute(NewCatchAllHandler(up, []string{"/B553457/cultureinfo/"}))
 	return r
 }
 

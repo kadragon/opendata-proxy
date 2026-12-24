@@ -52,7 +52,7 @@ func TestWorkerRoutes(t *testing.T) {
 	var target string
 	up := proxy.NewUpstream("upstream", fakeTransport(func(r *http.Request) (*http.Response, error) {
 		target = r.URL.Path
-		if r.URL.Host != "apis.data.go.kr" || r.Header.Get("x-api-key") != "" || r.URL.RawQuery != "serviceKey=upstream" {
+		if r.URL.Scheme != "https" || r.URL.Host != "apis.data.go.kr" || r.Header.Get("x-api-key") != "" || r.URL.RawQuery != "serviceKey=upstream" {
 			t.Error("unexpected upstream request")
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Set-Cookie": {"a=b"}, "Access-Control-Allow-Origin": {"*"}}, Body: io.NopCloser(strings.NewReader("ok"))}, nil
@@ -76,6 +76,7 @@ func TestWorkerRoutes(t *testing.T) {
 		{"GET", "/1230000/ao/PubDataOpnStdService/getDataSetOpnStdBidPblancInfo", "worker", "", 404, ""},
 		{"GET", "/B553457/cultureinfo0/area2", "worker", "", 404, ""},
 		{"GET", "/unknown/service/list", "worker", "", 404, ""},
+		{"GET", "/BidPublicInfoService/nonexistent", "worker", "", 404, ""},
 		{"GET", route + "?q=" + strings.Repeat("x", 8192), "worker", "", 414, ""},
 		{"GET", "/BidPublicInfoService/getBidPblancListInfoServc", "worker", "payload", 413, ""},
 	} {

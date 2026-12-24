@@ -5,13 +5,13 @@ import (
 )
 
 type ServiceSpec struct {
-	MountPath    string
-	BaseURL      string
-	AllowedPaths []string
+	MountPath    string   // public prefix
+	UpstreamPath string   // prefix on the upstream host
+	AllowedPaths []string // operations below both prefixes
 }
 
-// HandlerFactory constructs a gin.HandlerFunc for one upstream endpoint URL.
-type HandlerFactory func(endpoint string) gin.HandlerFunc
+// HandlerFactory constructs a gin.HandlerFunc for one upstream path.
+type HandlerFactory func(path string) gin.HandlerFunc
 
 var all = []ServiceSpec{
 	BidPublicInfoSpec,
@@ -27,7 +27,7 @@ func RegisterAll(r *gin.Engine, factory HandlerFactory) {
 	for _, s := range all {
 		grp := r.Group(s.MountPath)
 		for _, p := range s.AllowedPaths {
-			grp.GET(p, factory(s.BaseURL+p))
+			grp.GET(p, factory(s.UpstreamPath+p))
 		}
 	}
 }
