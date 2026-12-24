@@ -25,9 +25,7 @@ check_error() {
 # Verify no direct logging of serviceKey, authKey, DATAGOKR_SERVICEKEY, AUTH_API_KEY
 # Ensure gin.Default(), gin.Logger() or gin.LoggerWith*() (which can leak path parameters including service keys) are not used
 echo "Checking for sensitive key leak in logs..."
-leaks=$(search -rnE '(log|slog)\.(Print|Fatal|Panic|Info|Warn|Error|Debug)[a-zA-Z]*\(.*([sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY).*\)' cmd/ internal/ \
-  | perl -pe 's/\b(?:scrub[A-Za-z]*Key|redact[A-Za-z]+)\s*\([^)]*\)//g' \
-  | search -E '([sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY)') || check_error "sensitive key logging"
+leaks=$(go run tools/keylog/main.go cmd internal) || check_error "sensitive key logging"
 if [ -n "$leaks" ]; then
   echo "❌ Error: Code contains direct logging of sensitive keys."
   echo "$leaks"
