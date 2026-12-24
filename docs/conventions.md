@@ -10,7 +10,7 @@ slashes to `DirectPrefixes` in `internal/services/registry.go` and cover it in
    ```go
    var MyServiceSpec = ServiceSpec{
        MountPath:    "/my-service",
-       BaseURL:      "https://apis.data.go.kr/openapi/MyService",
+       UpstreamPath: "/openapi/MyService",
        AllowedPaths: []string{"/getMyData"},
    }
    ```

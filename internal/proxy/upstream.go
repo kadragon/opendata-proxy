@@ -14,6 +14,8 @@ import (
 )
 
 const (
+	upstreamBaseURL = "https://apis.data.go.kr"
+
 	// MaxRetries is the number of attempts after the first one.
 	MaxRetries = 1
 
@@ -27,9 +29,11 @@ const (
 	UpstreamBudget = (MaxRetries+1)*attemptTimeout + (1<<MaxRetries-1)*retryBackoff
 )
 
-// Upstream forwards requests to data.go.kr. It owns the service key, the HTTP
-// client policy, retries and the time budget. Share one across all routes.
+// Upstream forwards requests to data.go.kr. It owns the host, the service key
+// sent to it, the HTTP client policy, retries and the time budget. Share one
+// across all routes.
 type Upstream struct {
+	baseURL    string
 	serviceKey string
 	client     *http.Client
 	backoff    time.Duration
@@ -49,6 +53,7 @@ func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
 		}
 	}
 	return &Upstream{
+		baseURL:    upstreamBaseURL,
 		serviceKey: serviceKey,
 		client: &http.Client{
 			Timeout:       attemptTimeout,
@@ -59,9 +64,9 @@ func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
 	}
 }
 
-// forward sends the inbound query to endpoint with the service key injected
-// and streams the result back.
-func (u *Upstream) forward(c *gin.Context, endpoint string) {
+// forward sends the inbound query to path on data.go.kr with the service key
+// injected and streams the result back.
+func (u *Upstream) forward(c *gin.Context, path string) {
 	// URL.Query drops parameters it cannot parse, which would silently widen a search.
 	q, err := url.ParseQuery(c.Request.URL.RawQuery)
 	if err != nil {
@@ -75,7 +80,7 @@ func (u *Upstream) forward(c *gin.Context, endpoint string) {
 	}
 	q.Set("serviceKey", u.serviceKey)
 
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, endpoint+"?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, u.baseURL+path+"?"+q.Encode(), nil)
 	if err != nil {
 		slog.Error("build upstream request", "err", "invalid URL", "target", "[redacted]")
 		abortJSON(c, http.StatusInternalServerError, "Failed to build upstream request")

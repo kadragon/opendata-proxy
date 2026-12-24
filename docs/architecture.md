@@ -16,9 +16,9 @@
 cmd/server/main.go          gin engine, env validation, route registration, graceful shutdown
 internal/
   proxy/
-    upstream.go             Upstream — owns the service key, HTTP client policy and UpstreamBudget; forwards requests
-    handler.go              NewHandler — proxies a route to one fixed upstream endpoint
-    catchall.go             NewCatchAllHandler — NoRoute fallback proxying allowed paths to apis.data.go.kr
+    upstream.go             Upstream — owns the data.go.kr host, service key, HTTP client policy and UpstreamBudget; forwards requests
+    handler.go              NewHandler — proxies a route to one fixed upstream path
+    catchall.go             NewCatchAllHandler — NoRoute fallback proxying allowed paths unchanged
     retry.go                Upstream.fetchWithRetry — one retry + backoff
     auth.go                 AuthMiddleware — x-api-key constant-time compare
     response.go             abortJSON — the only builder of {error, message} bodies
@@ -42,7 +42,8 @@ cmd/server → internal/services
 
 ### Boundaries
 
-- `internal/proxy/` is reusable — no service-specific logic
+- `internal/proxy/` holds no service-specific logic
+- Only `Upstream` names the data.go.kr host the service key is sent to. Routes and specs name paths starting with `/`
 - `internal/services/` is config-only — no HTTP client logic, only service declarations and direct prefixes
 - Auth, request limits and retry logic live exclusively in `internal/proxy/`; no duplicates elsewhere
 - Secret values are never globals: `Upstream` holds `serviceKey` unexported, `AuthMiddleware` receives `AUTH_API_KEY`

@@ -52,7 +52,7 @@ func TestWorkerRoutes(t *testing.T) {
 	var target string
 	up := proxy.NewUpstream("upstream", fakeTransport(func(r *http.Request) (*http.Response, error) {
 		target = r.URL.Path
-		if r.URL.Host != "apis.data.go.kr" || r.Header.Get("x-api-key") != "" || r.URL.RawQuery != "serviceKey=upstream" {
+		if r.URL.Scheme != "https" || r.URL.Host != "apis.data.go.kr" || r.Header.Get("x-api-key") != "" || r.URL.RawQuery != "serviceKey=upstream" {
 			t.Error("unexpected upstream request")
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Set-Cookie": {"a=b"}, "Access-Control-Allow-Origin": {"*"}}, Body: io.NopCloser(strings.NewReader("ok"))}, nil

@@ -59,12 +59,13 @@ func TestBodyHang(t *testing.T) {
 	}))
 	defer upstream.Close()
 	up := NewUpstream("secret", nil)
+	up.baseURL = upstream.URL
 	up.client.Timeout = 150 * time.Millisecond
 	r := httptest.NewRequestWithContext(t.Context(), "GET", "/test", nil)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = r
-	NewHandler(up, upstream.URL+"/test")(c)
+	NewHandler(up, "/test")(c)
 	c.Writer.WriteHeaderNow()
 	if rec.Code != 504 {
 		t.Fatalf("expected 504, got %d", rec.Code)
@@ -82,10 +83,12 @@ func TestRedirectBlocked(t *testing.T) {
 		http.Redirect(w, r, "/other", http.StatusFound)
 	}))
 	defer upstream.Close()
+	up := NewUpstream("secret", nil)
+	up.baseURL = upstream.URL
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequestWithContext(t.Context(), "GET", "/test", nil)
-	NewHandler(NewUpstream("secret", nil), upstream.URL+"/test")(c)
+	NewHandler(up, "/test")(c)
 	if rec.Code != 502 || rec.Header().Get("Location") != "" {
 		t.Fatalf("redirect returned %d", rec.Code)
 	}
