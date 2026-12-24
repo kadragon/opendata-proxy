@@ -10,10 +10,6 @@ import (
 	"time"
 )
 
-func testUpstream(client *http.Client) *Upstream {
-	return &Upstream{serviceKey: "test-svc-key", client: client, backoff: time.Millisecond}
-}
-
 func TestFetchWithRetry_Success(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -21,7 +17,7 @@ func TestFetchWithRetry_Success(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	resp, err := testUpstream(&http.Client{}).fetchWithRetry(req)
+	resp, err := fastUpstream().fetchWithRetry(req)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -41,7 +37,7 @@ func TestFetchWithRetry_5xxExhausted(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	_, err := testUpstream(&http.Client{}).fetchWithRetry(req)
+	_, err := fastUpstream().fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -62,7 +58,7 @@ func TestFetchWithRetry_4xxNoRetry(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	resp, err := testUpstream(&http.Client{}).fetchWithRetry(req)
+	resp, err := fastUpstream().fetchWithRetry(req)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -83,8 +79,7 @@ func TestFetchWithRetry_NetworkErrorScrubsServiceKey(t *testing.T) {
 	target := "http://127.0.0.1:1/path?serviceKey=" + secret + "&a=1"
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, target, nil)
-	client := &http.Client{Timeout: 100 * time.Millisecond}
-	_, err := testUpstream(client).fetchWithRetry(req)
+	_, err := fastUpstream().fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected network error")
 	}
