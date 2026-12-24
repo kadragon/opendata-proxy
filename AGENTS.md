@@ -24,21 +24,14 @@ Mechanical enforcement noted per-rule. Violations should block commits (lefthook
 
 ## Delegation
 
-Read `docs/delegation.md` for full routing table. Objective triggers only.
-
-| Trigger (objective) | Delegate | Gate |
-|---------------------|----------|------|
-| Target module has >5 files or >300 LOC | Explore agent (sonnet) | Mandatory |
-| Change touches ≥3 directories | Architecture analysis (opus) | Mandatory |
-| Same failure x2 | `codex:rescue` | Escalation |
+Work in a single session by default. Delegate only independent parallel work, or an investigation whose output would flood the session. See `docs/delegation.md`.
 
 ## Token Economy
 
 1. Do not re-read a file already read this session. Check diff/region only.
 2. Do not call tools to confirm information already in context.
 3. Run independent tool calls in parallel.
-4. Delegate analysis producing >20 lines of output to a sub-agent; return only conclusion.
-5. Do not restate what the user just said.
+4. Do not restate what the user just said.
 
 ## Working with Existing Code
 

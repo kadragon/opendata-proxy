@@ -1,21 +1,19 @@
 # Delegation
 
-This is a small solo repo (~800 LOC). Most work is done in a single session without delegation. Delegate only when objective triggers fire.
+This is a small solo repo. Work in a single session by default: no file count, line count or directory triggers a delegation.
 
-## Pattern Selection
+## When to Delegate
 
-```
-Q1. Does the task decompose into >1 genuinely parallel subtask?
-    No  → single session. No delegation.
-    Yes → Q2.
-Q2. Is there a clear, verifiable exit criterion?
-    Yes → spawn subagent with 4-field Spawn Prompt Contract.
-    No  → clarify with user first.
-```
+Delegate only when one of these holds and the exit criterion is clear and verifiable:
 
-## Spawn Prompt Contract (mandatory for all spawns)
+- The task splits into independent subtasks that can run in parallel. Keep concurrent edits in separate worktrees.
+- An investigation would flood the session with output when only its conclusion is needed.
 
-Every subagent spawn must include all four fields:
+If the exit criterion is unclear, settle it with the user first.
+
+## Spawn Prompt Contract
+
+Every subagent prompt includes all four fields:
 
 ```
 - Objective: {what specifically should the subagent accomplish?}
@@ -24,55 +22,17 @@ Every subagent spawn must include all four fields:
 - Boundaries: {files/modules/workflows this spawn MUST NOT touch}
 ```
 
-## Routing Table
+Point the subagent at `docs/architecture.md` and `docs/conventions.md` when it reads or changes code.
 
-### Mandatory Gates (blocking)
-
-| Trigger (objective) | Delegate to | Model | Context to pass |
-|---------------------|-------------|-------|-----------------|
-| Target module has >5 files or >300 LOC | Explore agent | sonnet | Module path, `docs/architecture.md` |
-| Change touches ≥3 directories | Architecture analysis agent | opus | Changed paths, `docs/architecture.md` |
-| First edit in `internal/proxy/` this session | Explore agent | sonnet | Directory path, `docs/architecture.md` |
-
-### Escalation
-
-| Trigger | Delegate to | Notes |
-|---------|-------------|-------|
-| Same failure x2 | `codex:rescue` | Include: what was tried, exact error output, relevant files |
-| Design decision needed | Design exploration agent (opus) | Blocking — don't proceed without decision |
-
-### Background (non-blocking)
+## Escalation
 
 | Trigger | Action |
 |---------|--------|
-| Every commit | `/code-review` skill (background, optional) |
-
-## Context Manifest
-
-### Explore Agent
-
-**Purpose:** Map a module before modifying it.
-
-**Required context:**
-- Module path (pass as prompt)
-- `docs/architecture.md` — layer rules, dependency direction
-- `docs/conventions.md` — naming and patterns
-
-**Expected output:** File list with purpose of each file, entry points, dependencies.
-
-### Architecture Analysis Agent
-
-**Purpose:** Assess impact of cross-directory changes.
-
-**Required context:**
-- List of changed paths
-- `docs/architecture.md`
-- `docs/conventions.md`
-
-**Expected output:** Impact report — which invariants are affected, what must stay consistent.
+| Same failure twice, cause unknown | Stop patching and run the `task-debug` skill |
+| Design decision needed | Ask the user before proceeding |
 
 ## Applying Sub-Agent Output
 
-- **Structural fix** (typo, missing import) → apply in current cycle.
-- **Behavioral change** (new feature, changed logic) → file a `task-queue` GitHub issue. Never apply directly.
-- **Contradicts design doc** → report both options to user. Do not choose.
+- **Within the agreed scope** → verify and apply in the current cycle.
+- **Outside the agreed scope** → file a `task-queue` GitHub issue. Never apply directly.
+- **Contradicts a design doc** → report both options to the user. Do not choose.
