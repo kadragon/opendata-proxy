@@ -46,7 +46,6 @@ func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
 			IdleConnTimeout:        90 * time.Second,
 			DialContext:            (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
 			TLSHandshakeTimeout:    3 * time.Second,
-			ResponseHeaderTimeout:  10 * time.Second,
 		}
 	}
 	return &Upstream{

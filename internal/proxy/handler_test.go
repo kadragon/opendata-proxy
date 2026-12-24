@@ -15,9 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var handlerTestUpstream = NewUpstream("test-svc-key", nil)
-
-// fastUpstream retries without the production backoff.
+// fastUpstream is the production Upstream without the wait between attempts.
 func fastUpstream() *Upstream {
 	up := NewUpstream("test-svc-key", nil)
 	up.backoff = time.Millisecond
@@ -25,7 +23,7 @@ func fastUpstream() *Upstream {
 }
 
 func newHandlerEngine(upstream *httptest.Server) *gin.Engine {
-	return newHandlerEngineWith(handlerTestUpstream, upstream)
+	return newHandlerEngineWith(fastUpstream(), upstream)
 }
 
 func newHandlerEngineWith(up *Upstream, upstream *httptest.Server) *gin.Engine {
@@ -199,7 +197,7 @@ func TestHandler_ContextTimeoutDuringRetry_Returns504(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	r := newHandlerEngine(upstream)
+	r := newHandlerEngineWith(NewUpstream("test-svc-key", nil), upstream) // the backoff must outlast the context
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	req := httptest.NewRequestWithContext(ctx, "GET", "/svc/getThing", nil)
@@ -223,7 +221,7 @@ func TestHandler_ContextCanceledDuringRetry_Returns499(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	r := newHandlerEngine(upstream)
+	r := newHandlerEngineWith(NewUpstream("test-svc-key", nil), upstream) // the backoff must outlast the context
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequestWithContext(ctx, "GET", "/svc/getThing", nil)
 	rec := httptest.NewRecorder()
@@ -259,7 +257,7 @@ func TestHandler_ContextCanceledDuringFinalRetryDo_Returns499(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	r := newHandlerEngineWith(fastUpstream(), upstream)
+	r := newHandlerEngine(upstream)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req := httptest.NewRequestWithContext(ctx, "GET", "/svc/getThing", nil)
