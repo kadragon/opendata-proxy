@@ -5,26 +5,27 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SWEEP = Path(__file__).with_name("sweep.sh")
+TOOLS = Path(__file__).parent
 DOCS = ("architecture", "conventions", "delegation", "eval-criteria", "runbook", "workflows")
 CHECK_ERROR = "check could not run"
 
 
-class KeyLeakCheck(unittest.TestCase):
+class SweepTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "repo"
         self.bin = Path(tmp.name) / "bin"
         self.bin.mkdir()
-        self.write("tools/sweep.sh", SWEEP.read_text())
+        for name in ("sweep.sh", "keylog/main.go"):
+            self.write(f"tools/{name}", (TOOLS / name).read_text())
         self.write("AGENTS.md", "rules\n")
         for doc in DOCS:
             self.write(f"docs/{doc}.md", "doc\n")
-        self.write("internal/services/a.go", "var A = ServiceSpec{}\n")
+        self.write("internal/services/a.go", "package services\n\nvar A = ServiceSpec{}\n")
         self.main()
-        # The Go checks are not under test, and `go test` here would be slow.
-        self.stub("go", "exit 0")
+        # The project's own tests are not under test here, and would be slow.
+        self.stub("go", f"[ \"$1\" = test ] || exec '{shutil.which('go')}' \"$@\"")
         self.stub("gofmt", "exit 0")
 
     def write(self, name, text):
@@ -33,7 +34,8 @@ class KeyLeakCheck(unittest.TestCase):
         path.write_text(text)
 
     def main(self, line=""):
-        self.write("cmd/server/main.go", f"r.Use(proxy.AuthMiddleware(k))\n{line}\n")
+        self.write("cmd/server/main.go", "package main\n\nfunc main() {\n"
+                   f"\tr.Use(proxy.AuthMiddleware(k))\n\t{line}\n}}\n")
 
     def stub(self, name, body):
         path = self.bin / name
@@ -55,13 +57,30 @@ class KeyLeakCheck(unittest.TestCase):
         code, output = self.sweep()
         self.assertEqual(code, 0, output)
 
-    def test_redacted_key_passes(self):
-        self.main('slog.Info("a", "k", redactKey(serviceKey))')
-        code, output = self.sweep()
-        self.assertEqual(code, 0, output)
+    def test_harmless_code_passes(self):
+        for line in ('slog.Info("a", "k", redactKey(serviceKey))',
+                     'slog.Info("a",\n\t\t"k", redactKey(\n\t\t\tserviceKey,\n\t\t))',
+                     'slog.Info("a",\n\t\t"k", proxy.scrubServiceKey(trim(raw), serviceKey))',
+                     'slog.Info("a",\n\t\t"serviceKey", redactKey(serviceKey))',
+                     'slog.Info("a",\n\t\tslog.String("serviceKey", redactKey(serviceKey)))',
+                     'slog.Info("a",\n\t\t"k", 1)\n\tuse(serviceKey)'):
+            with self.subTest(line=line):
+                self.main(line)
+                code, output = self.sweep()
+                self.assertEqual(code, 0, output)
 
     def test_leaks_fail(self):
-        for line in ('slog.Info("a", "k", serviceKey)', "r := gin.Default()", "r.Use(gin.Logger())"):
+        for line in ('slog.Info("a", "k", serviceKey)',
+                     'slog.Info("a",\n\t\t"k", serviceKey)',
+                     'log.Printf(\n\t\t"%s :) %s",\n\t\tredactKey(serviceKey),\n\t\tcfg.authKey,\n\t)',
+                     'slog.Info("a",\n\t\t"k", os.Getenv("AUTH_API_KEY"))',
+                     'slog.Info("a",\n\t\t"k", redactKey(raw), "url", "?serviceKey="+raw)',
+                     'log.Printf("safe=%s ?serviceKey=%s", redactKey(other), raw)',
+                     'slog.Info("a",\n\t\tserviceKey, redactKey(serviceKey))',
+                     "r := gin.Default()", "r.Use(gin.Logger())",
+                     "r.Use(gin.LoggerWithWriter(os.Stdout))",
+                     "r.Use(gin.LoggerWithConfig(gin.LoggerConfig{}))",
+                     "r.Use(gin.LoggerWithFormatter(f))"):
             with self.subTest(line=line):
                 self.main(line)
                 code, output = self.sweep()
@@ -69,20 +88,44 @@ class KeyLeakCheck(unittest.TestCase):
                 self.assertIn(line, output)
                 self.assertNotIn(CHECK_ERROR, output)
 
-    def test_failing_perl_fails(self):
-        self.main('slog.Info("a", "k", serviceKey)')
-        self.stub("perl", "exit 127")
+    def test_failing_go_run_fails(self):
+        self.stub("go", '[ "$1" = test ] || exit 127')
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn(CHECK_ERROR, output)
+
+    def test_unparsable_code_fails(self):
+        self.main('slog.Info("a", "k", serviceKey')
         code, output = self.sweep()
         self.assertEqual(code, 1, output)
         self.assertIn(CHECK_ERROR, output)
 
     def test_failing_grep_fails(self):
-        for argument in ("(log|slog)", "-E ([sS]erviceKey", "gin.Default()", "gin.Logger()"):
+        for argument in ("gin.Default()", r"gin\.Logger"):
             with self.subTest(argument=argument):
                 self.fail_grep(argument)
                 code, output = self.sweep()
                 self.assertEqual(code, 1, output)
                 self.assertIn(CHECK_ERROR, output)
+
+    def test_failing_gofmt_fails(self):
+        self.stub("gofmt", "exit 127")
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn(CHECK_ERROR, output)
+
+    def test_failing_spec_count_fails(self):
+        self.fail_grep("-c ServiceSpec")
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn(CHECK_ERROR, output)
+
+    def test_file_without_spec_fails(self):
+        self.write("internal/services/b.go", "package services\n")
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn("found 0", output)
+        self.assertNotIn(CHECK_ERROR, output)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,107 @@
+// Command keylog prints every log call under the given directories that passes
+// a service key outside a redact*/scrub*Key helper. It exits nonzero only when
+// it cannot read or parse the code.
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+var (
+	keyName   = regexp.MustCompile(`[sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY`)
+	logMethod = regexp.MustCompile(`^(Print|Fatal|Panic|Info|Warn|Error|Debug)`)
+	fieldName = regexp.MustCompile("^[\"`][A-Za-z0-9_.-]+[\"`]$")
+	helper    = regexp.MustCompile(`^(scrub[A-Za-z]*Key|redact[A-Za-z]+)$`)
+)
+
+func main() {
+	log.SetFlags(0)
+	for _, root := range os.Args[1:] {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || filepath.Ext(path) != ".go" {
+				return err
+			}
+			return check(path)
+		})
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+
+func check(path string) error {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
+	if err != nil {
+		return err
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !isLogCall(call) || !passesKey(call) {
+			return true
+		}
+		start, end := fset.PositionFor(call.Pos(), false), fset.PositionFor(call.End(), false)
+		fmt.Printf("%s:%d: %s\n", path, start.Line, src[start.Offset:end.Offset])
+		return false
+	})
+	return nil
+}
+
+func isLogCall(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && strings.HasSuffix(name(sel.X), "log") && logMethod.MatchString(sel.Sel.Name)
+}
+
+func passesKey(call *ast.CallExpr) bool {
+	found := false
+	labels := map[ast.Node]bool{} // arguments directly followed by a redacted value
+	ast.Inspect(call, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if isHelperCall(n) {
+				return false
+			}
+			for i, arg := range n.Args {
+				if i > 0 && isHelperCall(arg) {
+					labels[n.Args[i-1]] = true
+				}
+			}
+		case *ast.Ident:
+			found = found || keyName.MatchString(n.Name)
+		case *ast.BasicLit:
+			isLabel := labels[n] && fieldName.MatchString(n.Value)
+			found = found || !isLabel && keyName.MatchString(n.Value)
+		}
+		return !found
+	})
+	return found
+}
+
+func isHelperCall(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	return ok && helper.MatchString(name(call.Fun))
+}
+
+// name returns the last identifier of a plain or qualified name, else "".
+func name(expr ast.Expr) string {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.SelectorExpr:
+		return e.Sel.Name
+	}
+	return ""
+}
