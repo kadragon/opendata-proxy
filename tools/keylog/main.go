@@ -18,7 +18,7 @@ import (
 
 var (
 	keyName   = regexp.MustCompile(`[sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY`)
-	logMethod = regexp.MustCompile(`^(Print|Fatal|Panic|Info|Warn|Error|Debug)`)
+	logMethod = regexp.MustCompile(`^(Print|Fatal|Panic|Info|Warn|Error|Debug|With|Log)`)
 	fieldName = regexp.MustCompile("^[\"`][A-Za-z0-9_.-]+[\"`]$")
 	helper    = regexp.MustCompile(`^(scrub[A-Za-z]*Key|redact[A-Za-z]+)$`)
 )
@@ -62,7 +62,23 @@ func check(path string) error {
 
 func isLogCall(call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	return ok && strings.HasSuffix(name(sel.X), "log") && logMethod.MatchString(sel.Sel.Name)
+	return ok && strings.HasSuffix(name(chainRoot(sel.X)), "log") && logMethod.MatchString(sel.Sel.Name)
+}
+
+// chainRoot returns what a chain of method calls starts from: slog in
+// slog.With(...).WithGroup(...).
+func chainRoot(expr ast.Expr) ast.Expr {
+	for {
+		call, ok := expr.(*ast.CallExpr)
+		if !ok {
+			return expr
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return expr
+		}
+		expr = sel.X
+	}
 }
 
 func passesKey(call *ast.CallExpr) bool {
