@@ -17,14 +17,11 @@ Skip for: adding a new `ServiceSpec` (mechanical, no planning needed).
 **Step 0: Branch** — never commit to `main`. Branch first: `git checkout -b <type>/<slug>`.
 
 **Step 1: Scope check**
-Check objective delegation triggers from `docs/delegation.md`:
-- Target module >5 files or >300 LOC? → Explore agent (sonnet) before proceeding.
-- Change touches ≥3 directories? → Architecture analysis (opus).
-If none match, proceed directly.
+Confirm which files change and what stays out of scope. Work in this session unless `docs/delegation.md` calls for delegation.
 
 **Step 2: Exit criterion** — state in one sentence what "done" looks like before writing code. Example: "`go test ./... -race` passes, new service appears in `/health` or routes."
 
-**Step 3: Implement** — ≤2 files: implement directly. >2 files: delegate to subagent.
+**Step 3: Implement** — make the change directly, following `docs/conventions.md`.
 
 **Step 4: Verify** — run `go test ./... -race` + `golangci-lint run ./...`. Both must pass. The implementer runs this check; do NOT self-declare done without it.
 
