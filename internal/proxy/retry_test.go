@@ -88,7 +88,7 @@ func TestFetchWithRetry_NetworkErrorScrubsServiceKey(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected network error")
 	}
-	if strings.Contains(err.message, secret) || strings.Contains(err.title, secret) {
+	if strings.Contains(err.message, secret) {
 		t.Fatal("serviceKey leaked in error response")
 	}
 }
@@ -114,7 +114,7 @@ func TestFetchWithRetry_Timeout(t *testing.T) {
 	if err.status != http.StatusGatewayTimeout {
 		t.Fatalf("want 504, got %d", err.status)
 	}
-	if err.message != "Request timed out" || err.title != "Gateway Timeout" {
+	if err.message != "Request timed out" {
 		t.Fatalf("unexpected timeout response: %+v", err)
 	}
 }

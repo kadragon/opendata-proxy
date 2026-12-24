@@ -27,6 +27,9 @@ func TestAuthMiddleware_MissingKey(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("want 401, got %d", rec.Code)
 	}
+	if got := rec.Body.String(); got != `{"error":"Unauthorized","message":"Invalid or missing x-api-key header"}` {
+		t.Fatalf("unexpected 401 response: %s", got)
+	}
 }
 
 func TestAuthMiddleware_WrongKey(t *testing.T) {

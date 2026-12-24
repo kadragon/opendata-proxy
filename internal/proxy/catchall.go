@@ -19,10 +19,7 @@ func NewCatchAllHandler(up *Upstream, baseURL string, prefixes []string) gin.Han
 	baseURL = strings.TrimRight(baseURL, "/")
 	return func(c *gin.Context) {
 		if c.Request.Method != http.MethodGet {
-			c.AbortWithStatusJSON(http.StatusMethodNotAllowed, gin.H{
-				"error":   "Method Not Allowed",
-				"message": "Only GET is supported",
-			})
+			abortJSON(c, http.StatusMethodNotAllowed, "Only GET is supported")
 			return
 		}
 
@@ -31,10 +28,7 @@ func NewCatchAllHandler(up *Upstream, baseURL string, prefixes []string) gin.Han
 		// character class would otherwise admit.
 		allowed := slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(p, prefix) })
 		if !allowed || !catchAllPathRe.MatchString(p) || path.Clean(p) != p {
-			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{
-				"error":   "Not Found",
-				"message": "Path not allowed",
-			})
+			abortJSON(c, http.StatusNotFound, "Path not allowed")
 			return
 		}
 

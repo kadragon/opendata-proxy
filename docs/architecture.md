@@ -21,6 +21,7 @@ internal/
     catchall.go             NewCatchAllHandler — NoRoute fallback proxying allowed paths to apis.data.go.kr
     retry.go                Upstream.fetchWithRetry — one retry + backoff
     auth.go                 AuthMiddleware — x-api-key constant-time compare
+    response.go             abortJSON — the only builder of {error, message} bodies
     limits.go               RequestLimits — URI, body and concurrency limits
     useragent.go            RandomUA() — random User-Agent from curated pool
   services/

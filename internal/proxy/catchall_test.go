@@ -123,6 +123,9 @@ func TestCatchAll_RejectsPathTraversal(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("want 404 for traversal path, got %d", rec.Code)
 	}
+	if got := rec.Body.String(); got != `{"error":"Not Found","message":"Path not allowed"}` {
+		t.Fatalf("unexpected 404 response: %s", got)
+	}
 	if calls.Load() != 0 {
 		t.Fatalf("upstream must not be called for traversal path: got %d calls", calls.Load())
 	}
@@ -184,6 +187,9 @@ func TestCatchAll_NonGETMethodNotAllowed(t *testing.T) {
 
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("want 405 for POST, got %d", rec.Code)
+	}
+	if got := rec.Body.String(); got != `{"error":"Method Not Allowed","message":"Only GET is supported"}` {
+		t.Fatalf("unexpected 405 response: %s", got)
 	}
 	if calls.Load() != 0 {
 		t.Fatalf("upstream must not be called for POST: got %d calls", calls.Load())
