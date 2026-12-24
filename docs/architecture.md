@@ -7,7 +7,7 @@
 | Language | Go 1.26 |
 | Framework | gin v1.12 |
 | Build | `go build ./...` |
-| CI/CD | GitHub Actions checks, manual Compose deployment on k-server |
+| CI/CD | GitHub Actions checks, timer-driven Compose deployment of verified `main` commits on k-server |
 | Runtime | distroless/static-debian12:nonroot |
 
 ## Source Layout
