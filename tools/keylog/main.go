@@ -18,11 +18,11 @@ import (
 )
 
 var (
-	keyName    = regexp.MustCompile(`[sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY`)
-	slogMethod = regexp.MustCompile(`^((Info|Warn|Error|Debug)(Context)?|With|Log|LogAttrs)$`)
-	logMethod  = regexp.MustCompile(`^(Print|Fatal|Panic|Info|Warn|Error|Debug|With|Log)`)
-	fieldName  = regexp.MustCompile("^[\"`][A-Za-z0-9_.-]+[\"`]$")
-	helper     = regexp.MustCompile(`^(scrub[A-Za-z]*Key|redact[A-Za-z]+)$`)
+	keyName        = regexp.MustCompile(`[sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY`)
+	standardMethod = regexp.MustCompile(`^((Print|Fatal|Panic)(f|ln)?|(Info|Warn|Error|Debug)(Context)?|With|Log|LogAttrs)$`)
+	logMethod      = regexp.MustCompile(`^(Print|Fatal|Panic|Info|Warn|Error|Debug|With|Log)`)
+	fieldName      = regexp.MustCompile("^[\"`][A-Za-z0-9_.-]+[\"`]$")
+	helper         = regexp.MustCompile(`^(scrub[A-Za-z]*Key|redact[A-Za-z]+)$`)
 )
 
 func main() {
@@ -61,7 +61,7 @@ func check(path string) error {
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
-		if !ok || !isLogCall(call) || !passesKey(call) {
+		if !ok || !isLogCall(call, strings.HasSuffix(path, "_test.go")) || !passesKey(call) {
 			return true
 		}
 		start, end := fset.PositionFor(call.Pos(), false), fset.PositionFor(call.End(), false)
@@ -71,17 +71,34 @@ func check(path string) error {
 	return nil
 }
 
-func isLogCall(call *ast.CallExpr) bool {
+func isLogCall(call *ast.CallExpr, testFile bool) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
-	// A slog.Logger can be stored under any variable or field name.
-	if slogMethod.MatchString(sel.Sel.Name) {
-		return true
+	// Preserve the broader prefix check for known logger names.
+	receiver := strings.ToLower(name(chainRoot(sel.X)))
+	method := sel.Sel.Name
+	if strings.HasSuffix(receiver, "log") || strings.HasSuffix(receiver, "logger") {
+		return logMethod.MatchString(method)
 	}
-	receiver := name(chainRoot(sel.X))
-	return (strings.HasSuffix(receiver, "log") || strings.HasSuffix(receiver, "logger")) && logMethod.MatchString(sel.Sel.Name)
+	// Standard logger methods can appear on any variable or field.
+	if len(call.Args) == 0 || !standardMethod.MatchString(method) {
+		return false
+	}
+	if id, ok := sel.X.(*ast.Ident); ok {
+		if id.Name == "http" && method == "Error" {
+			return false
+		}
+		// Conventional testing.T, B and F diagnostics are not application logs.
+		if testFile && (id.Name == "t" || id.Name == "b" || id.Name == "f") {
+			switch method {
+			case "Error", "Log", "Fatal", "Fatalf":
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // chainRoot returns what a chain of method calls starts from: slog in

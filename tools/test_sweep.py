@@ -62,7 +62,9 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
 
     def test_harmless_code_passes(self):
-        for line in ('logger.Info("a", "k", redactKey(serviceKey))',
+        for line in ('http.Error(w, "missing serviceKey", 400)',
+                     'serviceKeyErr.Error()',
+                     'logger.Info("a", "k", redactKey(serviceKey))',
                      's.logger.Warn("a", "k", scrubServiceKey(authKey))',
                      'slog.Info("a", "k", redactKey(serviceKey))',
                      'slog.Info("a",\n\t\t"k", redactKey(\n\t\t\tserviceKey,\n\t\t))',
@@ -79,8 +81,17 @@ class SweepTest(unittest.TestCase):
                 code, output = self.sweep()
                 self.assertEqual(code, 0, output)
 
+    def test_testing_diagnostics_pass(self):
+        self.write("internal/proxy/a_test.go", 'package proxy\nfunc TestKey(t *testing.T) {\n'
+                   't.Error("missing serviceKey")\nt.Log("checking authKey")\n}\n')
+        code, output = self.sweep()
+        self.assertEqual(code, 0, output)
+
     def test_leaks_fail(self):
-        for line in ('logger.Info("a", "k", serviceKey)',
+        for line in ('audit.Printf("%s", serviceKey)',
+                     's.Logger.Fatal(authKey)',
+                     'reqLogger.Panicln(serviceKey)',
+                     'logger.Info("a", "k", serviceKey)',
                      's.logger.Warn("a", "k", authKey)',
                      'audit.Debug("a", "k", serviceKey)',
                      'slog.Info("a", "k", serviceKey)',
