@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # CI reads its Go version from this tag. Keep the patch number so Dependabot can raise it.
-FROM golang:1.26.12-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
