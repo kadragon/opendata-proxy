@@ -187,6 +187,14 @@ Expect HTTP 200 and `{"status":"ok"}`. This verifies the tunnel and proxy.
 Check an authenticated request from each Worker separately, including the
 data.go.kr result code.
 
+`docker logs` shows only the current container. A deployment or rollback
+replaces the proxy container, so read earlier output, including that of a
+failed release, from the journal:
+
+```bash
+journalctl CONTAINER_NAME=opendata-proxy --since "2 days ago" -o cat --no-pager
+```
+
 - **Startup failure** — Check required variable names, nonempty values,
   file ownership and permissions. The proxy image has no shell.
 - **Tunnel unavailable or 502 without proxy logs** — Check the connector
