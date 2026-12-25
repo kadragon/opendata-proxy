@@ -8,6 +8,9 @@ services:
       GOMEMLIMIT: 192MiB
     # Must exceed shutdownTimeout in cmd/server/main.go.
     stop_grace_period: 30s
+    # A deployment or rollback replaces the container. The journal keeps its logs.
+    logging:
+      driver: journald
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
