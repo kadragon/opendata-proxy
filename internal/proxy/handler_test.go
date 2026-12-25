@@ -236,7 +236,7 @@ func TestHandler_ContextCanceledDuringRetry_Returns499(t *testing.T) {
 	}()
 	r.ServeHTTP(rec, req)
 
-	if rec.Code != StatusClientClosedRequest {
+	if rec.Code != statusClientClosedRequest {
 		t.Fatalf("want 499 on client cancel, got %d", rec.Code)
 	}
 	if got := rec.Body.String(); got != `{"error":"Client Closed Request","message":"Request canceled by client"}` {
@@ -270,7 +270,7 @@ func TestHandler_ContextCanceledDuringFinalRetryDo_Returns499(t *testing.T) {
 	}()
 	r.ServeHTTP(rec, req)
 
-	if rec.Code != StatusClientClosedRequest {
+	if rec.Code != statusClientClosedRequest {
 		t.Fatalf("want 499 on cancel during final retry client.Do, got %d", rec.Code)
 	}
 }

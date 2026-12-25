@@ -16,8 +16,8 @@ import (
 const (
 	upstreamBaseURL = "https://apis.data.go.kr"
 
-	// MaxRetries is the number of attempts after the first one.
-	MaxRetries = 1
+	// maxRetries is the number of attempts after the first one.
+	maxRetries = 1
 
 	// Includes DNS, connect, TLS, headers and reading the response body.
 	attemptTimeout = 10 * time.Second
@@ -26,7 +26,7 @@ const (
 	// UpstreamBudget is the longest one request can spend upstream: every
 	// attempt plus the backoff between them. A server must allow
 	// more than this to write a response, or it cuts off the 504.
-	UpstreamBudget = (MaxRetries+1)*attemptTimeout + MaxRetries*retryBackoff
+	UpstreamBudget = (maxRetries+1)*attemptTimeout + maxRetries*retryBackoff
 )
 
 // Upstream forwards requests to data.go.kr. It owns the host, the service key
@@ -86,7 +86,7 @@ func (u *Upstream) forward(c *gin.Context, path string) {
 		abortJSON(c, http.StatusInternalServerError, "Failed to build upstream request")
 		return
 	}
-	req.Header.Set("User-Agent", RandomUA())
+	req.Header.Set("User-Agent", randomUA())
 
 	resp, failure := u.fetchWithRetry(req)
 	if failure != nil {

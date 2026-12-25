@@ -213,8 +213,8 @@ func TestCatchAll_Upstream5xxRetriesThen502(t *testing.T) {
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("want 502 after all retries, got %d", rec.Code)
 	}
-	if calls.Load() != int32(MaxRetries+1) {
-		t.Fatalf("want %d upstream calls (1 + %d retries), got %d", MaxRetries+1, MaxRetries, calls.Load())
+	if calls.Load() != int32(maxRetries+1) {
+		t.Fatalf("want %d upstream calls (1 + %d retries), got %d", maxRetries+1, maxRetries, calls.Load())
 	}
 	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("unexpected CORS header on 502 response")

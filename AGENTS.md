@@ -36,7 +36,7 @@ Work in a single session by default. Delegate only independent parallel work, or
 ## Working with Existing Code
 
 - Adding a new proxied API: create `internal/services/<name>.go` with one `ServiceSpec`, then add to `all` slice in `registry.go`. See `docs/conventions.md`.
-- `RandomUA()` is called inside `Upstream` — no need to pass UA explicitly.
+- `Upstream` sets a random User-Agent on every request. Handlers and specs never pass one.
 
 ## Language Policy
 
