@@ -17,3 +17,9 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # A merged Go patch release rebuilds and redeploys the server.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"

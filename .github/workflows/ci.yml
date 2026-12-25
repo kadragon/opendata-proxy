@@ -15,9 +15,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Read the Go version the image ships
+        id: go
+        run: |
+          version=$(sed -nE 's/^FROM golang:([0-9]+\.[0-9]+\.[0-9]+)-alpine .*/\1/p' Dockerfile)
+          [ -n "$version" ]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.go.outputs.version }}
 
       - name: Build
         run: go build ./...
