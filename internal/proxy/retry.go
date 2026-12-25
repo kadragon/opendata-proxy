@@ -21,7 +21,7 @@ type upstreamFailure struct {
 var (
 	badGateway     = &upstreamFailure{http.StatusBadGateway, "Unable to process request"}
 	gatewayTimeout = &upstreamFailure{http.StatusGatewayTimeout, "Request timed out"}
-	clientClosed   = &upstreamFailure{StatusClientClosedRequest, "Request canceled by client"}
+	clientClosed   = &upstreamFailure{statusClientClosedRequest, "Request canceled by client"}
 )
 
 // Only cancellation of the inbound request counts as a client disconnect.
@@ -37,7 +37,7 @@ func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, *upstr
 	parent := baseReq.Context()
 	var lastErr *upstreamFailure
 
-	for attempt := 0; attempt <= MaxRetries; attempt++ {
+	for attempt := 0; attempt <= maxRetries; attempt++ {
 		var phase atomic.Value
 		phase.Store("dial")
 		trace := &httptrace.ClientTrace{
@@ -72,7 +72,7 @@ func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, *upstr
 			lastErr = badGateway
 		}
 
-		if attempt < MaxRetries {
+		if attempt < maxRetries {
 			select {
 			case <-time.After(u.backoff):
 			case <-parent.Done():
