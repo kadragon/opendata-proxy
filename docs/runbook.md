@@ -4,7 +4,7 @@
 
 ### Prerequisites
 
-- Go matching `go.mod` (`go version`)
+- Go matching the `golang` tag in `Dockerfile`, which CI also uses (`go version`)
 - golangci-lint v2 (`golangci-lint --version`)
 - lefthook (`lefthook --version`) — pre-commit hooks
 - Docker with Compose on k-server (deployment only)
