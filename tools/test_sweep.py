@@ -62,7 +62,9 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
 
     def test_harmless_code_passes(self):
-        for line in ('slog.Info("a", "k", redactKey(serviceKey))',
+        for line in ('logger.Info("a", "k", redactKey(serviceKey))',
+                     's.logger.Warn("a", "k", scrubServiceKey(authKey))',
+                     'slog.Info("a", "k", redactKey(serviceKey))',
                      'slog.Info("a",\n\t\t"k", redactKey(\n\t\t\tserviceKey,\n\t\t))',
                      'slog.Info("a",\n\t\t"k", proxy.scrubServiceKey(trim(raw), serviceKey))',
                      'slog.Info("a",\n\t\t"serviceKey", redactKey(serviceKey))',
@@ -78,7 +80,10 @@ class SweepTest(unittest.TestCase):
                 self.assertEqual(code, 0, output)
 
     def test_leaks_fail(self):
-        for line in ('slog.Info("a", "k", serviceKey)',
+        for line in ('logger.Info("a", "k", serviceKey)',
+                     's.logger.Warn("a", "k", authKey)',
+                     'audit.Debug("a", "k", serviceKey)',
+                     'slog.Info("a", "k", serviceKey)',
                      'slog.Info("a",\n\t\t"k", serviceKey)',
                      'log.Printf(\n\t\t"%s :) %s",\n\t\tredactKey(serviceKey),\n\t\tcfg.authKey,\n\t)',
                      'slog.Info("a",\n\t\t"k", os.Getenv("AUTH_API_KEY"))',
@@ -98,6 +103,14 @@ class SweepTest(unittest.TestCase):
                 self.assertEqual(code, 1, output)
                 self.assertIn(line, output)
                 self.assertNotIn(CHECK_ERROR, output)
+
+    def test_aliased_gin_logger_fails(self):
+        self.write("internal/proxy/a.go", 'package proxy\nimport g "github.com/gin-gonic/gin"\n'
+                   'func a() { r.Use(g.Logger()) }\n')
+        code, output = self.sweep()
+        self.assertEqual(code, 1, output)
+        self.assertIn("internal/proxy/a.go", output)
+        self.assertNotIn(CHECK_ERROR, output)
 
     def test_gin_loggers_in_internal_fail(self):
         for line in GIN_LOGGERS:

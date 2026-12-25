@@ -1,5 +1,5 @@
-// Command keylog prints every log call under the given directories that passes
-// a service key outside a redact*/scrub*Key helper. It exits nonzero only when
+// Command keylog reports renamed Gin imports and log calls that pass a service
+// key outside a redact*/scrub*Key helper. It exits nonzero only when
 // it cannot read or parse the code.
 package main
 
@@ -13,14 +13,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 var (
-	keyName   = regexp.MustCompile(`[sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY`)
-	logMethod = regexp.MustCompile(`^(Print|Fatal|Panic|Info|Warn|Error|Debug|With|Log)`)
-	fieldName = regexp.MustCompile("^[\"`][A-Za-z0-9_.-]+[\"`]$")
-	helper    = regexp.MustCompile(`^(scrub[A-Za-z]*Key|redact[A-Za-z]+)$`)
+	keyName    = regexp.MustCompile(`[sS]erviceKey|authKey|DATAGOKR_SERVICEKEY|AUTH_API_KEY`)
+	slogMethod = regexp.MustCompile(`^((Info|Warn|Error|Debug)(Context)?|With|Log|LogAttrs)$`)
+	logMethod  = regexp.MustCompile(`^(Print|Fatal|Panic|Info|Warn|Error|Debug|With|Log)`)
+	fieldName  = regexp.MustCompile("^[\"`][A-Za-z0-9_.-]+[\"`]$")
+	helper     = regexp.MustCompile(`^(scrub[A-Za-z]*Key|redact[A-Za-z]+)$`)
 )
 
 func main() {
@@ -48,6 +50,15 @@ func check(path string) error {
 	if err != nil {
 		return err
 	}
+	// The default logger checks in sweep.sh rely on the package name gin.
+	for _, imp := range file.Imports {
+		if imp.Name == nil || imp.Name.Name == "gin" || imp.Name.Name == "_" {
+			continue
+		}
+		if pkg, _ := strconv.Unquote(imp.Path.Value); pkg == "github.com/gin-gonic/gin" {
+			fmt.Printf("%s:%d: import Gin as gin so the sweep can check default loggers\n", path, fset.PositionFor(imp.Pos(), false).Line)
+		}
+	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok || !isLogCall(call) || !passesKey(call) {
@@ -62,7 +73,15 @@ func check(path string) error {
 
 func isLogCall(call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	return ok && strings.HasSuffix(name(chainRoot(sel.X)), "log") && logMethod.MatchString(sel.Sel.Name)
+	if !ok {
+		return false
+	}
+	// A slog.Logger can be stored under any variable or field name.
+	if slogMethod.MatchString(sel.Sel.Name) {
+		return true
+	}
+	receiver := name(chainRoot(sel.X))
+	return (strings.HasSuffix(receiver, "log") || strings.HasSuffix(receiver, "logger")) && logMethod.MatchString(sel.Sel.Name)
 }
 
 // chainRoot returns what a chain of method calls starts from: slog in
