@@ -39,33 +39,30 @@ func TestHandler_ProxiesAndInjectsServiceKey(t *testing.T) {
 	var gotURL string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotURL = r.URL.String()
-		w.Header().Set("Content-Type", "application/xml")
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("<ok/>"))
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer upstream.Close()
 
 	r := newHandlerEngine(upstream)
-	req := httptest.NewRequestWithContext(context.Background(), "GET", "/svc/getThing?numOfRows=10", nil)
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "/svc/getThing?numOfRows=10&serviceKey=CALLER", nil)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d", rec.Code)
 	}
-	if !strings.Contains(gotURL, "numOfRows=10") {
-		t.Fatalf("upstream URL missing numOfRows: %s", gotURL)
+	if gotURL != "/getThing?numOfRows=10&serviceKey=test-svc-key" {
+		t.Fatalf("want the caller's query with only the service key replaced, got %s", gotURL)
 	}
-	if !strings.Contains(gotURL, "serviceKey=test-svc-key") {
-		t.Fatalf("upstream URL missing serviceKey: %s", gotURL)
-	}
-	if rec.Header().Get("Content-Type") != "application/xml" {
+	if rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("wrong Content-Type: %s", rec.Header().Get("Content-Type"))
 	}
 	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("unexpected CORS header")
 	}
-	if rec.Body.String() != "<ok/>" {
+	if rec.Body.String() != `{"ok":true}` {
 		t.Fatalf("wrong body: %s", rec.Body.String())
 	}
 }
@@ -122,6 +119,7 @@ func TestHandler_4xxNoRetry(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("<error>SERVICE ERROR</error>"))
 	}))
 	defer upstream.Close()
 
@@ -132,6 +130,9 @@ func TestHandler_4xxNoRetry(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("want 404, got %d", rec.Code)
+	}
+	if got := rec.Body.String(); got != "<error>SERVICE ERROR</error>" {
+		t.Fatalf("upstream error body must pass through, got: %s", got)
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("4xx must not retry: got %d calls", calls.Load())
