@@ -27,7 +27,7 @@ check_error() {
 echo "Checking for sensitive key leak in logs..."
 leaks=$(go run tools/keylog/main.go cmd internal) || check_error "sensitive key logging"
 if [ -n "$leaks" ]; then
-  echo "❌ Error: Code contains direct logging of sensitive keys."
+  echo "❌ Error: Found direct key logging or a renamed Gin import."
   echo "$leaks"
   FAILED=1
 fi
