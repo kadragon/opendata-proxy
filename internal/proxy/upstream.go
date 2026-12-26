@@ -125,7 +125,10 @@ func (u *Upstream) forward(c *gin.Context, path string) {
 
 	if _, err := io.Copy(c.Writer, body); err != nil {
 		abortBodyRead(c, req, err)
+		return
 	}
+	// Otherwise Gin's NoRoute handler replaces an empty upstream 404 with its own page.
+	c.Writer.WriteHeaderNow()
 }
 
 func abortBodyRead(c *gin.Context, req *http.Request, err error) {
