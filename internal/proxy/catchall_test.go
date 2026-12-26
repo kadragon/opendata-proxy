@@ -58,6 +58,21 @@ func TestCatchAll_ProxiesAllowedPathAndInjectsServiceKey(t *testing.T) {
 	}
 }
 
+func TestCatchAll_EmptyUpstream404(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer upstream.Close()
+
+	rec := httptest.NewRecorder()
+	newCatchAllEngine(upstream).ServeHTTP(rec, catchAllRequest("GET", "/B553457/cultureinfo/detail2"))
+
+	if ct := rec.Header().Get("Content-Type"); rec.Code != http.StatusNotFound || ct != "application/json" || rec.Body.Len() != 0 {
+		t.Fatalf("expected empty JSON 404, got %d %q %q", rec.Code, ct, rec.Body.String())
+	}
+}
+
 func TestCatchAll_RejectsPathTraversal(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
