@@ -200,7 +200,7 @@ journalctl CONTAINER_NAME=opendata-proxy --since "2 days ago" -o cat --no-pager
 - **Tunnel unavailable or 502 without proxy logs** — Check the connector
   logs, token, shared network and remote origin URL. A host-side request
   to localhost:8080 cannot reach the unpublished port.
-- **401 or 404** — Check the Worker key and the [allowed routes](../README.md#proxy-routes).
+- **401 or 404** — Check the Worker key and the [allowed routes](../README.md#프록시-경로).
 - **413, 414 or 429** — Send a bodyless request, keep the URI within 8 KiB
   and reduce concurrency. The two Workers share 32 slots. There is no per-IP
   rate policy. A partial response can end abruptly on an upstream timeout.
