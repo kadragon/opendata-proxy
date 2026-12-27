@@ -111,3 +111,24 @@ func TestFetchWithRetry_Timeout(t *testing.T) {
 		t.Fatalf("unexpected timeout response: %+v", err)
 	}
 }
+
+func TestFetchWithRetry_UnexpectedUpgrade(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Connection", "Upgrade")
+		w.Header().Set("Upgrade", "websocket")
+		w.WriteHeader(http.StatusSwitchingProtocols)
+	}))
+	defer upstream.Close()
+
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, upstream.URL, nil)
+	resp, failure := fastUpstream().fetchWithRetry(req)
+	if resp != nil {
+		resp.Body.Close()
+		t.Fatalf("unexpected upstream status %d passed to the body reader", resp.StatusCode)
+	}
+	if failure != badGateway || calls.Load() != 1 {
+		t.Fatalf("want 502 after one call, got %v after %d", failure, calls.Load())
+	}
+}

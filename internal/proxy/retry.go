@@ -56,6 +56,11 @@ func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, *upstr
 				return nil, contextFailure(parent.Err())
 			}
 			lastErr = gatewayFailure(err)
+		case resp.StatusCode == http.StatusSwitchingProtocols:
+			// A switched connection is no longer a bounded HTTP response body.
+			log.Warn("upstream failure", "phase", "upgrade", "status", resp.StatusCode)
+			_ = resp.Body.Close()
+			return nil, badGateway
 		case resp.StatusCode >= 300 && resp.StatusCode < 400:
 			log.Warn("upstream failure", "phase", "redirect", "status", resp.StatusCode)
 			_ = resp.Body.Close()
