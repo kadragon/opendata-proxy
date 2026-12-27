@@ -161,6 +161,12 @@ class Alerts(unittest.TestCase):
         self.send.assert_called_once()
         self.assertNotIn("secret", self.send.call_args.args[-1])
 
+    def test_errors_between_blocked_runs_do_not_resend(self):
+        blocked = SystemExit("review abc")
+        for outcome in (blocked, RuntimeError(), blocked, RuntimeError(), blocked):
+            self.finish(outcome)
+        self.send.assert_called_once()
+
     def test_error_during_deployment_sent_at_once(self):
         deploy.PENDING.write_text("abc")
         self.finish(RuntimeError())

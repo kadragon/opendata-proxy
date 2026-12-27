@@ -141,7 +141,7 @@ systemctl --user status opendata-proxy-deploy.service
 When a run stops for manual action, the script sends one Telegram message
 through the host's `~/.local/bin/hermes send`. The same reason is not sent
 again until a run succeeds. An error before the checkout changes is sent only
-if the next run also fails. `.deploy-alerted` holds the last reason. Red or
+if the next run also fails. `.deploy-alerted` holds the reasons already sent. Red or
 pending CI is only logged.
 
 If `.deploy-pending` exists, it records the previous SHA. Inspect the journal

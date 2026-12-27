@@ -120,18 +120,20 @@ def deploy():
 
 def alert(reason):
     """Send each reason once, until a run succeeds."""
-    previous = ALERTED.read_text() if ALERTED.exists() else ""
-    if reason == previous:
-        return
-    # A network or API error before the checkout moves usually clears by the next run.
+    sent = set(ALERTED.read_text().splitlines()) if ALERTED.exists() else set()
     first_error = f"unsent: {ERROR}"
-    if reason == ERROR and not PENDING.exists() and previous != first_error:
-        ALERTED.write_text(first_error)
-        return
-    # The user unit's PATH does not include ~/.local/bin.
-    run(str(Path.home() / ".local/bin/hermes"), "send", "--to", "telegram", "--quiet",
-        f"opendata-proxy deployment stopped on k-server\n{reason}")
-    ALERTED.write_text(reason)
+    repeated = first_error in sent
+    sent.discard(first_error)
+    if reason not in sent:
+        # A network or API error before the checkout moves usually clears by the next run.
+        if reason == ERROR and not PENDING.exists() and not repeated:
+            sent.add(first_error)
+        else:
+            # The user unit's PATH does not include ~/.local/bin.
+            run(str(Path.home() / ".local/bin/hermes"), "send", "--to", "telegram", "--quiet",
+                f"opendata-proxy deployment stopped on k-server\n{reason}")
+            sent.add(reason)
+    ALERTED.write_text("\n".join(sorted(sent)))
 
 
 def stop(reason):
