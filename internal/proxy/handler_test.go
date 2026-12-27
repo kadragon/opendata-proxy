@@ -355,3 +355,20 @@ func TestHandler_ReflectedKey(t *testing.T) {
 		})
 	}
 }
+
+func TestHandler_MalformedRedirect(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("Location", "/broken%")
+			w.WriteHeader(http.StatusFound)
+		}
+	}))
+	defer upstream.Close()
+
+	rec := httptest.NewRecorder()
+	newHandlerEngine(upstream).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/svc/getThing", nil))
+	if rec.Code != http.StatusBadGateway || calls.Load() != 1 {
+		t.Fatalf("want 502 after one call, got %d after %d", rec.Code, calls.Load())
+	}
+}
