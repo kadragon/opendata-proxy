@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -324,14 +325,33 @@ func TestHandler_UserAgentSet(t *testing.T) {
 }
 
 func TestHandler_ReflectedKey(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(r.URL.String()))
-	}))
-	defer s.Close()
-	rec := httptest.NewRecorder()
-	newHandlerEngine(s).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/svc/getThing", nil))
-	if rec.Code != 400 || rec.Body.String() != `{"error":"Upstream request rejected"}` {
-		t.Fatal("failed to sanitize upstream error")
+	// data.go.kr keys are base64, so the key and its form in a URL differ.
+	const key = "ab+c/d=="
+	const rejected = `{"error":"Upstream request rejected"}`
+	for _, tc := range []struct {
+		name, contentType, body string
+		status                  int
+		wantType, wantBody      string
+	}{
+		{"raw key in error", "text/plain", "key " + key, 400, "application/json; charset=utf-8", rejected},
+		{"escaped key in error", "text/plain", "/getThing?serviceKey=" + url.QueryEscape(key), 400, "application/json; charset=utf-8", rejected},
+		{"error over 64 KiB", "text/plain", strings.Repeat("x", 64<<10+1), 400, "application/json; charset=utf-8", rejected},
+		{"key in content type", "text/plain; k=" + key, "ok", 200, "application/xml", "ok"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer s.Close()
+			up := fastUpstream()
+			up.serviceKey = key
+			rec := httptest.NewRecorder()
+			newHandlerEngineWith(up, s).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/svc/getThing", nil))
+			if ct := rec.Header().Get("Content-Type"); rec.Code != tc.status || ct != tc.wantType || rec.Body.String() != tc.wantBody {
+				t.Fatalf("got %d %q %.80q", rec.Code, ct, rec.Body.String())
+			}
+		})
 	}
 }

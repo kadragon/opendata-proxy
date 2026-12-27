@@ -120,3 +120,60 @@ class Release(unittest.TestCase):
         self.assertEqual(deploy.PENDING.read_text().strip(), self.before)
         with self.assertRaisesRegex(SystemExit, "interrupted"):
             deploy.deploy()
+
+
+class Alerts(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(tmp.name)
+        p = patch.object(deploy, "run")
+        self.addCleanup(p.stop)
+        self.send = p.start()
+
+    def finish(self, outcome=None):
+        with patch.object(deploy, "deploy", side_effect=outcome):
+            if outcome is None:
+                deploy.main()
+                return
+            with self.assertRaises(SystemExit) as stopped:
+                deploy.main()
+        expected = outcome.code if isinstance(outcome, SystemExit) else deploy.ERROR
+        self.assertEqual(stopped.exception.code, expected)
+
+    def test_each_reason_sent_once_until_success(self):
+        for reason in ("review abc", "review abc", "review def"):
+            self.finish(SystemExit(reason))
+        self.assertEqual(self.send.call_count, 2)
+        self.assertIn("review def", self.send.call_args.args[-1])
+        self.finish()
+        self.finish(SystemExit("review def"))
+        self.assertEqual(self.send.call_count, 3)
+
+    def test_transient_error_sent_when_repeated(self):
+        self.finish(RuntimeError("secret"))
+        self.finish()
+        self.finish(RuntimeError("secret"))
+        self.send.assert_not_called()
+        self.finish(RuntimeError("secret"))
+        self.finish(RuntimeError("secret"))
+        self.send.assert_called_once()
+        self.assertNotIn("secret", self.send.call_args.args[-1])
+
+    def test_errors_between_blocked_runs_do_not_resend(self):
+        blocked = SystemExit("review abc")
+        for outcome in (blocked, RuntimeError(), blocked, RuntimeError(), blocked):
+            self.finish(outcome)
+        self.send.assert_called_once()
+
+    def test_error_during_deployment_sent_at_once(self):
+        deploy.PENDING.write_text("abc")
+        self.finish(RuntimeError())
+        self.send.assert_called_once()
+
+    def test_failed_alert_keeps_exit_and_retries(self):
+        self.send.side_effect = [FileNotFoundError(), None]
+        self.finish(SystemExit("review abc"))
+        self.finish(SystemExit("review abc"))
+        self.assertEqual(self.send.call_count, 2)
