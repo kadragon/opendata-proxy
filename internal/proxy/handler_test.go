@@ -47,14 +47,14 @@ func TestHandler_ProxiesAndInjectsServiceKey(t *testing.T) {
 	defer upstream.Close()
 
 	r := newHandlerEngine(upstream)
-	req := httptest.NewRequestWithContext(context.Background(), "GET", "/svc/getThing?numOfRows=10&serviceKey=CALLER", nil)
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "/svc/getThing?bidNtceNm=C%2B%2B&bidNtceNm=Go&numOfRows=10&serviceKey=CALLER", nil)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d", rec.Code)
 	}
-	if gotURL != "/getThing?numOfRows=10&serviceKey=test-svc-key" {
+	if gotURL != "/getThing?bidNtceNm=C%2B%2B&bidNtceNm=Go&numOfRows=10&serviceKey=test-svc-key" {
 		t.Fatalf("want the caller's query with only the service key replaced, got %s", gotURL)
 	}
 	if rec.Header().Get("Content-Type") != "application/json" {
@@ -116,27 +116,52 @@ func TestHandler_ContentTypeFallback(t *testing.T) {
 }
 
 func TestHandler_4xxNoRetry(t *testing.T) {
-	var calls atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls.Add(1)
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte("<error>SERVICE ERROR</error>"))
-	}))
-	defer upstream.Close()
+	for _, status := range []int{http.StatusNotFound, http.StatusTooManyRequests} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte("<error>SERVICE ERROR</error>"))
+			}))
+			defer upstream.Close()
 
-	r := newHandlerEngine(upstream)
-	req := httptest.NewRequestWithContext(context.Background(), "GET", "/svc/getThing", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
+			r := newHandlerEngine(upstream)
+			req := httptest.NewRequestWithContext(context.Background(), "GET", "/svc/getThing", nil)
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("want 404, got %d", rec.Code)
+			if rec.Code != status {
+				t.Fatalf("want %d, got %d", status, rec.Code)
+			}
+			if got := rec.Body.String(); got != "<error>SERVICE ERROR</error>" {
+				t.Fatalf("upstream error body must pass through, got: %s", got)
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("4xx must not retry: got %d calls", calls.Load())
+			}
+		})
 	}
-	if got := rec.Body.String(); got != "<error>SERVICE ERROR</error>" {
-		t.Fatalf("upstream error body must pass through, got: %s", got)
-	}
-	if calls.Load() != 1 {
-		t.Fatalf("4xx must not retry: got %d calls", calls.Load())
+}
+
+func TestHandler_IncompleteBodyBeforeOutput(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "100")
+				w.WriteHeader(status)
+				if status == http.StatusBadRequest {
+					_, _ = w.Write([]byte("partial"))
+				}
+			}))
+			defer upstream.Close()
+
+			rec := httptest.NewRecorder()
+			newHandlerEngine(upstream).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/svc/getThing", nil))
+			if rec.Code != http.StatusBadGateway || rec.Body.String() != `{"error":"Failed to read upstream response"}` {
+				t.Fatalf("expected 502 with a read error, got %d %q", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 
@@ -168,11 +193,20 @@ func TestHandler_5xxRetryExhaustion(t *testing.T) {
 }
 
 func TestHandler_5xxThenSuccess(t *testing.T) {
+	testRetryThenSuccess(t, func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) })
+}
+
+func TestHandler_DisconnectThenSuccess(t *testing.T) {
+	testRetryThenSuccess(t, func(http.ResponseWriter) { panic(http.ErrAbortHandler) })
+}
+
+func testRetryThenSuccess(t *testing.T, firstAttempt func(http.ResponseWriter)) {
+	t.Helper()
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		n := calls.Add(1)
-		if n < 2 {
-			w.WriteHeader(http.StatusServiceUnavailable)
+		if n == 1 {
+			firstAttempt(w)
 			return
 		}
 		w.Header().Set("Content-Type", "application/xml")
@@ -186,8 +220,8 @@ func TestHandler_5xxThenSuccess(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("want 200 after retry, got %d", rec.Code)
+	if rec.Code != http.StatusOK || rec.Body.String() != "<ok/>" {
+		t.Fatalf("want 200 and the retry body, got %d %q", rec.Code, rec.Body.String())
 	}
 	if calls.Load() != 2 {
 		t.Fatalf("want 2 upstream calls, got %d", calls.Load())
