@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -353,8 +354,8 @@ func TestHandler_UserAgentSet(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
-	if gotUA == "" {
-		t.Fatal("User-Agent not set on upstream request")
+	if !slices.Contains(userAgents, gotUA) {
+		t.Fatalf("upstream User-Agent %q is not in the proxy pool", gotUA)
 	}
 }
 
