@@ -23,8 +23,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v7
+        id: setup-go
         with:
           go-version: ${{ steps.go.outputs.version }}
+
+      # Go trims entries unused for five days after Build, before Test can reuse -race artifacts.
+      - name: Refresh restored Go build cache timestamps
+        if: steps.setup-go.outputs.cache-hit == 'true'
+        run: find "$(go env GOCACHE)" -exec touch -ch {} +
 
       - name: Build
         run: go build ./...
