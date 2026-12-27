@@ -23,8 +23,16 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v7
+        id: setup-go
         with:
           go-version: ${{ steps.go.outputs.version }}
+
+      - name: Simulate a week-old Go build cache for measurement
+        if: steps.setup-go.outputs.cache-hit == 'true'
+        run: |
+          cache=$(go env GOCACHE)
+          find "$cache" -mindepth 2 -maxdepth 2 -exec touch -d '7 days ago' {} +
+          echo 0 > "$cache/trim.txt"
 
       - name: Build
         run: go build ./...
