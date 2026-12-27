@@ -16,7 +16,7 @@ import (
 
 func TestClientHang(t *testing.T) {
 	up := NewUpstream("secret", nil)
-	tr := up.client.Transport.(*http.Transport)
+	tr := up.client.Transport.(noRedirectTransport).RoundTripper.(*http.Transport)
 	if tr.DialContext == nil || tr.TLSHandshakeTimeout <= 0 || tr.TLSHandshakeTimeout > 3*time.Second || up.client.Timeout <= 0 || up.client.Timeout*(maxRetries+1)+up.backoff*maxRetries != UpstreamBudget {
 		t.Fatal("dial, TLS and total retry budget must be bounded")
 	}

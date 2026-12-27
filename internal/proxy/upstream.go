@@ -39,6 +39,18 @@ type Upstream struct {
 	backoff    time.Duration
 }
 
+// http.Client parses Location before calling CheckRedirect. Hide it so even a
+// malformed redirect reaches fetchWithRetry as a 3xx, not a transport error.
+type noRedirectTransport struct{ http.RoundTripper }
+
+func (t noRedirectTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(req)
+	if err == nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		resp.Header.Del("Location")
+	}
+	return resp, err
+}
+
 // NewUpstream returns an Upstream sending through transport, or through the
 // bounded default transport when it is nil.
 func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
@@ -56,9 +68,8 @@ func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
 		baseURL:    upstreamBaseURL,
 		serviceKey: serviceKey,
 		client: &http.Client{
-			Timeout:       attemptTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-			Transport:     transport,
+			Timeout:   attemptTimeout,
+			Transport: noRedirectTransport{transport},
 		},
 		backoff: retryBackoff,
 	}
