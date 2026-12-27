@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,6 +53,35 @@ func TestFetchWithRetry_4xxNoRetry(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d", resp.StatusCode)
+	}
+}
+
+func TestFetchWithRetry_ResponseWarning(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+			defer slog.SetDefault(prev)
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer upstream.Close()
+
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, upstream.URL, nil)
+			resp, err := fastUpstream().fetchWithRetry(req)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			defer resp.Body.Close()
+
+			logs := buf.String()
+			warned := strings.Contains(logs, "level=WARN") && strings.Contains(logs, "phase=response")
+			if warned != (status == http.StatusBadRequest) {
+				t.Fatalf("unexpected response warning for HTTP %d: %q", status, logs)
+			}
+		})
 	}
 }
 
