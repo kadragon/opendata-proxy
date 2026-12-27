@@ -24,8 +24,9 @@ class Checks(unittest.TestCase):
 
     def test_ci_required_for_exact_main_push(self):
         self.assertTrue(self.passed())
-        for field, value in (("event", "pull_request"), ("head_sha", "other"),
-                             ("status", "queued"), ("conclusion", "failure")):
+        for field, value in (("event", "pull_request"), ("head_branch", "feature"),
+                             ("head_sha", "other"), ("status", "queued"),
+                             ("conclusion", "failure")):
             with patch.dict(self.workflow, {field: value}):
                 self.assertFalse(self.passed())
 
@@ -35,21 +36,39 @@ class Checks(unittest.TestCase):
         with patch.dict(self.checks, total_count=2):
             self.assertFalse(self.passed())
         for change in (dict(status="in_progress"), dict(conclusion="failure"),
-                       dict(name="other")):
+                       dict(name="other"), dict(app={"slug": "other"}), dict(head_sha="other")):
             with patch.dict(self.check, change):
                 self.assertFalse(self.passed())
 
     def test_health_requires_both_endpoints(self):
-        for bad in ("local", "public"):
+        unavailable = '{"status":"ok"}\n503'
+        for bad, response in (("local", unavailable), ("public", unavailable),
+                              ("public", '{"status":"degraded"}\n200')):
             def fake_run(*args, **kwargs):
                 if args[0] == "docker":
                     return "172.23.0.2"
                 endpoint = "public" if args[-1].startswith("https") else "local"
-                return '{"status":"ok"}\n' + ("503" if endpoint == bad else "200")
+                return response if endpoint == bad else '{"status":"ok"}\n200'
 
             with patch.object(deploy, "run", fake_run), patch("time.sleep"):
                 with self.assertRaises(RuntimeError):
                     deploy.rebuild()
+
+    def test_health_recovers_after_invalid_json(self):
+        healthy = set()
+        responses = iter(['<html>starting</html>\n200', '{"status":"ok"}\n200', '{"status":"ok"}\n200'])
+
+        def fake_run(*args, **kwargs):
+            if args[0] == "docker":
+                return "172.23.0.2"
+            response = next(responses)
+            if response.startswith("{"):
+                healthy.add(args[-1])
+            return response
+
+        with patch.object(deploy, "run", fake_run), patch("time.sleep"):
+            deploy.rebuild()
+        self.assertEqual(len(healthy), 2)
 
 
 class Release(unittest.TestCase):
@@ -88,6 +107,14 @@ class Release(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Compose"):
             deploy.deploy()
         self.ci.assert_not_called()
+        self.build.assert_not_called()
+
+    def test_local_edits_block_release(self):
+        self.commit("first")
+        Path("src/local.txt").write_text("uncommitted")
+        with self.assertRaisesRegex(SystemExit, "clean and on main"):
+            deploy.deploy()
+        self.assertEqual(deploy.git("rev-parse", "HEAD"), self.before)
         self.build.assert_not_called()
 
     def test_pending_then_new_push_during_ci(self):
