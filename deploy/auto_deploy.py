@@ -9,6 +9,8 @@ from pathlib import Path
 
 REPO = "repos/kadragon/opendata-proxy"
 PENDING = Path(".deploy-pending")
+ALERTED = Path(".deploy-alerted")
+ERROR = "deployment error: inspect checkout, CI, containers and .deploy-pending"
 
 
 def run(*args, timeout=90):
@@ -93,7 +95,7 @@ def deploy():
     git("merge-base", "--is-ancestor", previous, target)
     if (git("diff", "--name-only", previous, target, "--", "docker-compose.yaml")
             or Path("docker-compose.yaml").read_bytes() != Path("src/docker-compose.yaml").read_bytes()):
-        sys.exit("manual Compose review required")
+        sys.exit(f"manual Compose review required for {target}")
     if not ci_passed(target):
         print("CI missing, pending or unsuccessful: skipping")
         return
@@ -116,13 +118,44 @@ def deploy():
     print("deployed", target)
 
 
-if __name__ == "__main__":
+def alert(reason):
+    """Send each reason once, until a run succeeds."""
+    previous = ALERTED.read_text() if ALERTED.exists() else ""
+    if reason == previous:
+        return
+    # A network or API error before the checkout moves usually clears by the next run.
+    first_error = f"unsent: {ERROR}"
+    if reason == ERROR and not PENDING.exists() and previous != first_error:
+        ALERTED.write_text(first_error)
+        return
+    # The user unit's PATH does not include ~/.local/bin.
+    run(str(Path.home() / ".local/bin/hermes"), "send", "--to", "telegram", "--quiet",
+        f"opendata-proxy deployment stopped on k-server\n{reason}")
+    ALERTED.write_text(reason)
+
+
+def stop(reason):
     try:
-        with open(".deploy.lock", "a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                sys.exit("deployment already in progress")
+        alert(reason)
+    except (OSError, subprocess.SubprocessError):
+        print("alert not sent: retrying on the next run")
+    sys.exit(reason)
+
+
+def main():
+    with open(".deploy.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("deployment already in progress")
+        try:
             deploy()
-    except Exception:
-        sys.exit("deployment error: inspect checkout, CI, containers and .deploy-pending")
+        except SystemExit as error:
+            stop(error.code)
+        except Exception:
+            stop(ERROR)
+        ALERTED.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()
