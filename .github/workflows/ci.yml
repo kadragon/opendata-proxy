@@ -34,6 +34,11 @@ jobs:
           find "$cache" -mindepth 2 -maxdepth 2 -exec touch -d '7 days ago' {} +
           echo 0 > "$cache/trim.txt"
 
+      # Go trims entries unused for five days after Build, before Test can reuse -race artifacts.
+      - name: Refresh restored Go build cache timestamps
+        if: steps.setup-go.outputs.cache-hit == 'true'
+        run: find "$(go env GOCACHE)" -exec touch -ch {} +
+
       - name: Build
         run: go build ./...
 
