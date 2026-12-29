@@ -218,10 +218,15 @@ journalctl CONTAINER_NAME=opendata-proxy --since "2 days ago" -o cat --no-pager
 - **Did the retry recover?** — A request that reached a second attempt logs one
   `upstream retry outcome` INFO event with `api`, `attempts`, `duration_ms` and
   `outcome`: `delivered` (final response written in full), `exhausted` (last
-  attempt failed), `canceled` (client left or stopped reading) or
-  `body_interrupted` (body transfer broke off). `delivered` includes a final
+  attempt failed), `canceled` (client left or stopped reading),
+  `body_interrupted` (body transfer broke off) or `rejected` (the response
+  filter stopped a 2xx body, with a 502 before output or an aborted connection
+  after it). `delivered` includes a final
   4xx and does not verify the data.go.kr result code. Requests without a second
   attempt log no such event.
+- **502 with `Upstream response rejected`** — The response filter stopped the
+  body. Look for `upstream failure` WARN events with `phase` `filter`. Do not
+  copy the upstream body into tickets or logs.
 
 ### Rotate credentials
 

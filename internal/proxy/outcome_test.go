@@ -47,6 +47,7 @@ func TestRetryOutcome(t *testing.T) {
 		{name: "canceled", first: reply(503, "BODY"), second: hang, cancelOn: 2, outcome: "canceled", status: 499, body: `{"error":"Client Closed Request","message":"Request canceled by client"}`},
 		{name: "body broken before output", first: reply(503, "BODY"), second: truncated(""), outcome: "body_interrupted", status: 502, body: `{"error":"Failed to read upstream response"}`},
 		{name: "body broken after output", first: reply(503, "BODY"), second: truncated("BODY"), outcome: "body_interrupted", status: 200, body: "BODY", aborted: true},
+		{name: "rejected 2xx", first: reply(503, "BODY"), second: reply(200, "test-svc-key"), outcome: "rejected", status: 502, body: `{"error":"Upstream response rejected"}`},
 		{name: "first attempt success", first: reply(200, "BODY"), status: 200, body: "BODY"},
 		{name: "canceled on first attempt", first: hang, cancelOn: 1, status: 499, body: `{"error":"Client Closed Request","message":"Request canceled by client"}`},
 	} {
