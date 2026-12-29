@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -76,8 +78,9 @@ func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
 }
 
 // forward sends the inbound query to path on data.go.kr with the service key
-// injected and streams the result back.
-func (u *Upstream) forward(c *gin.Context, path string) {
+// injected and streams the result back. api names the configured route or prefix
+// in logs, because path may come from the caller.
+func (u *Upstream) forward(c *gin.Context, api, path string) {
 	// URL.Query drops parameters it cannot parse, which would silently widen a search.
 	q, err := url.ParseQuery(c.Request.URL.RawQuery)
 	if err != nil {
@@ -99,11 +102,24 @@ func (u *Upstream) forward(c *gin.Context, path string) {
 	}
 	req.Header.Set("User-Agent", randomUA())
 
-	resp, failure := u.fetchWithRetry(req)
+	start := time.Now()
+	resp, attempts, failure := u.fetchWithRetry(req)
+	outcome := "exhausted"
+	if attempts > 1 {
+		// Deferred so that an aborted partial response is logged too.
+		defer func() {
+			if errors.Is(req.Context().Err(), context.Canceled) {
+				outcome = "canceled"
+			}
+			slog.Info("upstream retry outcome", "api", api, "attempts", attempts,
+				"duration_ms", time.Since(start).Milliseconds(), "outcome", outcome)
+		}()
+	}
 	if failure != nil {
 		abortJSON(c, failure.status, failure.message)
 		return
 	}
+	outcome = "body_interrupted"
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			slog.Error("upstream failure", "target", safeTarget(req), "phase", "close", "err", failureReason(err))
@@ -121,6 +137,7 @@ func (u *Upstream) forward(c *gin.Context, path string) {
 		}
 		if len(data) > maxError || containsKey(string(data), u.serviceKey) {
 			c.AbortWithStatusJSON(resp.StatusCode, gin.H{"error": "Upstream request rejected"})
+			outcome = "delivered"
 			return
 		}
 		body = bytes.NewReader(data)
@@ -140,6 +157,7 @@ func (u *Upstream) forward(c *gin.Context, path string) {
 	}
 	// Otherwise Gin's NoRoute handler replaces an empty upstream 404 with its own page.
 	c.Writer.WriteHeaderNow()
+	outcome = "delivered"
 }
 
 func abortBodyRead(c *gin.Context, req *http.Request, err error) {

@@ -215,6 +215,12 @@ journalctl CONTAINER_NAME=opendata-proxy --since "2 days ago" -o cat --no-pager
   body reads. One retry after 1 second gives a 21-second upstream budget.
   Upstream 4xx responses are never retried. Check DNS and outbound HTTPS
   from k-server for connection failures.
+- **Did the retry recover?** — A request that reached a second attempt logs one
+  `upstream retry outcome` INFO event with `api`, `attempts`, `duration_ms` and
+  `outcome`: `delivered` (final response written in full), `exhausted` (last
+  attempt failed), `canceled` (client left) or `body_interrupted` (upstream
+  body broke off). `delivered` includes a final 4xx and does not verify the
+  data.go.kr result code. Requests without a second attempt log no such event.
 
 ### Rotate credentials
 

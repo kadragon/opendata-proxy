@@ -25,12 +25,12 @@ func NewCatchAllHandler(up *Upstream, prefixes []string) gin.HandlerFunc {
 		p := c.Request.URL.Path
 		// path.Clean equality rejects "." / ".." segments the regexp's
 		// character class would otherwise admit.
-		allowed := slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(p, prefix) })
-		if !allowed || !catchAllPathRe.MatchString(p) || path.Clean(p) != p {
+		i := slices.IndexFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(p, prefix) })
+		if i < 0 || !catchAllPathRe.MatchString(p) || path.Clean(p) != p {
 			abortJSON(c, http.StatusNotFound, "Path not allowed")
 			return
 		}
 
-		up.forward(c, p)
+		up.forward(c, prefixes[i], p)
 	}
 }
