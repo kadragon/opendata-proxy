@@ -324,7 +324,7 @@ func TestForward_RequestBuildFailureLogsRedacted(t *testing.T) {
 	c.Request = httptest.NewRequestWithContext(context.Background(), "GET", "/svc/getThing", nil)
 
 	// An ASCII control char makes http.NewRequestWithContext fail to parse.
-	NewUpstream("SECRET123", nil).forward(c, "/path\x7f")
+	NewUpstream("SECRET123", nil).forward(c, "/api", "/path\x7f")
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("want 500, got %d", rec.Code)

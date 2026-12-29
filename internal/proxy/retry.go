@@ -32,8 +32,9 @@ func contextFailure(err error) *upstreamFailure {
 	return gatewayTimeout
 }
 
-// fetchWithRetry retries on network errors and 5xx responses.
-func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, *upstreamFailure) {
+// fetchWithRetry retries on network errors and 5xx responses. It also returns
+// the number of attempts started.
+func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, int, *upstreamFailure) {
 	parent := baseReq.Context()
 	var lastErr *upstreamFailure
 
@@ -53,23 +54,23 @@ func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, *upstr
 		case err != nil:
 			log.Warn("upstream failure", "phase", phase.Load(), "err", failureReason(err))
 			if parent.Err() != nil {
-				return nil, contextFailure(parent.Err())
+				return nil, attempt + 1, contextFailure(parent.Err())
 			}
 			lastErr = gatewayFailure(err)
 		case resp.StatusCode == http.StatusSwitchingProtocols:
 			// A switched connection is no longer a bounded HTTP response body.
 			log.Warn("upstream failure", "phase", "upgrade", "status", resp.StatusCode)
 			_ = resp.Body.Close()
-			return nil, badGateway
+			return nil, attempt + 1, badGateway
 		case resp.StatusCode >= 300 && resp.StatusCode < 400:
 			log.Warn("upstream failure", "phase", "redirect", "status", resp.StatusCode)
 			_ = resp.Body.Close()
-			return nil, badGateway
+			return nil, attempt + 1, badGateway
 		case resp.StatusCode < 500:
 			if resp.StatusCode >= 400 {
 				log.Warn("upstream failure", "phase", "response", "status", resp.StatusCode)
 			}
-			return resp, nil
+			return resp, attempt + 1, nil
 		default:
 			log.Warn("upstream failure", "phase", "response", "status", resp.StatusCode)
 			// Do not wait for an unbounded error body before retrying.
@@ -81,12 +82,12 @@ func (u *Upstream) fetchWithRetry(baseReq *http.Request) (*http.Response, *upstr
 			select {
 			case <-time.After(u.backoff):
 			case <-parent.Done():
-				return nil, contextFailure(parent.Err())
+				return nil, attempt + 1, contextFailure(parent.Err())
 			}
 		}
 	}
 
-	return nil, lastErr
+	return nil, maxRetries + 1, lastErr
 }
 
 // Never stringify arbitrary transport errors: even a nested error may

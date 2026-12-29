@@ -21,7 +21,7 @@ func TestFetchWithRetry_5xxExhausted(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	_, err := fastUpstream().fetchWithRetry(req)
+	_, _, err := fastUpstream().fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -42,7 +42,7 @@ func TestFetchWithRetry_4xxNoRetry(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	resp, err := fastUpstream().fetchWithRetry(req)
+	resp, _, err := fastUpstream().fetchWithRetry(req)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestFetchWithRetry_ResponseWarning(t *testing.T) {
 			defer upstream.Close()
 
 			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, upstream.URL, nil)
-			resp, err := fastUpstream().fetchWithRetry(req)
+			resp, _, err := fastUpstream().fetchWithRetry(req)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -92,7 +92,7 @@ func TestFetchWithRetry_NetworkErrorScrubsServiceKey(t *testing.T) {
 	target := "http://127.0.0.1:1/path?serviceKey=" + secret + "&a=1"
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, target, nil)
-	_, err := fastUpstream().fetchWithRetry(req)
+	_, _, err := fastUpstream().fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected network error")
 	}
@@ -113,7 +113,7 @@ func TestFetchWithRetry_Timeout(t *testing.T) {
 	up.client.Timeout = 50 * time.Millisecond
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
-	_, err := up.fetchWithRetry(req)
+	_, _, err := up.fetchWithRetry(req)
 	if err == nil {
 		t.Fatal("expected timeout error")
 	}
@@ -136,7 +136,7 @@ func TestFetchWithRetry_UnexpectedUpgrade(t *testing.T) {
 	defer upstream.Close()
 
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, upstream.URL, nil)
-	resp, failure := fastUpstream().fetchWithRetry(req)
+	resp, _, failure := fastUpstream().fetchWithRetry(req)
 	if resp != nil {
 		resp.Body.Close()
 		t.Fatalf("unexpected upstream status %d passed to the body reader", resp.StatusCode)

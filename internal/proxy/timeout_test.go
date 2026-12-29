@@ -42,7 +42,7 @@ func TestClientHang(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", "https://"+peer.Listener.Addr().String()+"/test?serviceKey=SECRET&other=PRIVATE", nil)
-	_, err := up.fetchWithRetry(req)
+	_, _, err := up.fetchWithRetry(req)
 	if err == nil || err.status != 504 {
 		t.Fatalf("expected bounded TLS timeout, got %v", err)
 	}
