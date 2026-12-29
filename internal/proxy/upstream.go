@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 )
@@ -37,6 +40,7 @@ const (
 type Upstream struct {
 	baseURL    string
 	serviceKey string
+	keyPattern *regexp.Regexp // serviceKey in any encoded form
 	client     *http.Client
 	backoff    time.Duration
 }
@@ -69,6 +73,7 @@ func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
 	return &Upstream{
 		baseURL:    upstreamBaseURL,
 		serviceKey: serviceKey,
+		keyPattern: compileKeyPattern(serviceKey),
 		client: &http.Client{
 			Timeout:   attemptTimeout,
 			Transport: noRedirectTransport{transport},
@@ -135,7 +140,7 @@ func (u *Upstream) forward(c *gin.Context, api, path string) {
 			abortBodyRead(c, req, readErr)
 			return
 		}
-		if len(data) > maxError || containsKey(string(data), u.serviceKey) {
+		if len(data) > maxError || u.containsKey(string(data)) {
 			c.AbortWithStatusJSON(resp.StatusCode, gin.H{"error": "Upstream request rejected"})
 			outcome = "delivered"
 			return
@@ -143,7 +148,7 @@ func (u *Upstream) forward(c *gin.Context, api, path string) {
 		body = bytes.NewReader(data)
 	}
 	ct := resp.Header.Get("Content-Type")
-	if ct == "" || containsKey(ct, u.serviceKey) {
+	if ct == "" || u.containsKey(ct) {
 		ct = "application/xml"
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
@@ -170,6 +175,40 @@ func abortBodyRead(c *gin.Context, req *http.Request, err error) {
 	c.AbortWithStatusJSON(gatewayFailure(err).status, gin.H{"error": "Failed to read upstream response"})
 }
 
-func containsKey(value, key string) bool {
-	return key != "" && (strings.Contains(value, key) || strings.Contains(value, url.QueryEscape(key)))
+func (u *Upstream) containsKey(value string) bool {
+	return u.serviceKey != "" && u.keyPattern.MatchString(value)
+}
+
+// compileKeyPattern matches key with each character written literally or in an
+// equivalent encoded form, so partial and mixed encodings match as well.
+func compileKeyPattern(key string) *regexp.Regexp {
+	var b strings.Builder
+	for _, r := range key {
+		b.WriteString(encodedForms(r, 2))
+	}
+	return regexp.MustCompile(b.String())
+}
+
+// encodedForms returns a pattern for r as is, percent-encoded, backslash-escaped
+// or as a character reference. The character that starts an escape may itself be
+// encoded, up to depth layers in total. Only escapes ignore case, never r itself.
+func encodedForms(r rune, depth int) string {
+	literal := regexp.QuoteMeta(string(r))
+	if depth == 0 {
+		return literal
+	}
+	percent, backslash, amp := encodedForms('%', depth-1), encodedForms('\\', depth-1), encodedForms('&', depth-1)
+	forms := []string{
+		literal,
+		fmt.Sprintf(`%s(?i:(?:u00)?%02x)`, percent, r),
+		fmt.Sprintf(`%s+(?i:(?:u00|x)%02x)`, backslash, r),
+		fmt.Sprintf(`%s#(?i:0*%d|x0*%x);`, amp, r, r),
+	}
+	if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+		forms = append(forms, backslash+"+"+literal) // Before a letter or digit, a backslash means something else.
+	}
+	if r == '&' {
+		forms = append(forms, amp+"amp;")
+	}
+	return "(?:" + strings.Join(forms, "|") + ")"
 }
