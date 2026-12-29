@@ -411,6 +411,7 @@ func TestContainsKey_EncodedForms(t *testing.T) {
 		"ab&amp;#43;c/d==",
 		`ab\u0026#43;c/d==`,
 		`%4ab%2bc\/d==`,
+		"ab&plus;c&sol;d&equals;&amp;equals;",
 	} {
 		if !up.containsKey("before " + value + " after") {
 			t.Errorf("key not found in %q", value)
@@ -422,6 +423,15 @@ func TestContainsKey_EncodedForms(t *testing.T) {
 		if up.containsKey(value) {
 			t.Errorf("unexpected key match in %q", value)
 		}
+	}
+	// A query string writes a space as a plus sign and other text as UTF-8 bytes.
+	for _, key := range []string{"ab+c/d== ", "ab+c/d==\u00a0"} {
+		if !NewUpstream(key, nil).containsKey(url.QueryEscape(key)) {
+			t.Errorf("query form of %q not found", key)
+		}
+	}
+	if !NewUpstream("ab+c/d== ", nil).containsKey("ab%2bc%2fd%3d%3d+") {
+		t.Error("mixed query form of a key with a space not found")
 	}
 }
 

@@ -186,8 +186,10 @@ func compileKeyPattern(key string) *regexp.Regexp {
 	for _, r := range key {
 		b.WriteString(encodedForms(r, 2))
 	}
-	return regexp.MustCompile(b.String())
+	return regexp.MustCompile(b.String() + "|" + regexp.QuoteMeta(url.QueryEscape(key)))
 }
+
+var namedReferences = map[rune]string{'&': "amp", '%': "percnt", '\\': "bsol", '+': "plus", '/': "sol", '=': "equals"}
 
 // encodedForms returns a pattern for r as is, percent-encoded, backslash-escaped
 // or as a character reference. The character that starts an escape may itself be
@@ -207,8 +209,11 @@ func encodedForms(r rune, depth int) string {
 	if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
 		forms = append(forms, backslash+"+"+literal) // Before a letter or digit, a backslash means something else.
 	}
-	if r == '&' {
-		forms = append(forms, amp+"amp;")
+	if name, ok := namedReferences[r]; ok {
+		forms = append(forms, amp+name+";")
+	}
+	if r == ' ' {
+		forms = append(forms, `\+`) // As in a query string.
 	}
 	return "(?:" + strings.Join(forms, "|") + ")"
 }
