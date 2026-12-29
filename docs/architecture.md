@@ -65,5 +65,5 @@ cmd/server → internal/services
    30s Compose `stop_grace_period`. HTTP 4xx is never retried. A retried
    request logs one `upstream retry outcome` event.
 6. Only Content-Type is copied. Oversized or key-reflecting 4xx payloads
-   are replaced with a generic error. Stream failures before output return
+   are replaced with a generic error, whichever way the key is encoded. Stream failures before output return
    502 or 504. A partial response aborts the connection.

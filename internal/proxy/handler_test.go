@@ -370,8 +370,11 @@ func TestHandler_ReflectedKey(t *testing.T) {
 	}{
 		{"raw key in error", "text/plain", "key " + key, 400, "application/json; charset=utf-8", rejected},
 		{"escaped key in error", "text/plain", "/getThing?serviceKey=" + url.QueryEscape(key), 400, "application/json; charset=utf-8", rejected},
+		{"encoded key in JSON error", "application/json", `{"k":"ab+c\/d=="}`, 400, "application/json; charset=utf-8", rejected},
 		{"error over 64 KiB", "text/plain", strings.Repeat("x", 64<<10+1), 400, "application/json; charset=utf-8", rejected},
 		{"key in content type", "text/plain; k=" + key, "ok", 200, "application/xml", "ok"},
+		{"encoded key in content type", "text/plain; k=ab%2bc%2fd%3d%3d", "ok", 200, "application/xml", "ok"},
+		{"encoded text without the key", "application/json", `{"k":"AB%2bc\/d==","u":"ab%2bc%2fe%3d%3d"}`, 400, "application/json", `{"k":"AB%2bc\/d==","u":"ab%2bc%2fe%3d%3d"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -380,14 +383,55 @@ func TestHandler_ReflectedKey(t *testing.T) {
 				_, _ = w.Write([]byte(tc.body))
 			}))
 			defer s.Close()
-			up := fastUpstream()
-			up.serviceKey = key
+			up := NewUpstream(key, nil)
 			rec := httptest.NewRecorder()
 			newHandlerEngineWith(up, s).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/svc/getThing", nil))
 			if ct := rec.Header().Get("Content-Type"); rec.Code != tc.status || ct != tc.wantType || rec.Body.String() != tc.wantBody {
 				t.Fatalf("got %d %q %.80q", rec.Code, ct, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestContainsKey_EncodedForms(t *testing.T) {
+	up := NewUpstream("ab+c/d==", nil)
+	for _, value := range []string{
+		"ab+c/d==",
+		"ab%2Bc%2Fd%3D%3D",
+		"ab%2bc%2fd%3d%3d",
+		"ab%2Bc%2fd%3D=",
+		"%61b+c/%64==",
+		"ab%252Bc%252fd%253D%253d",
+		`ab+c\/d==`,
+		`ab\u002bc\u002Fd\u003d\u003D`,
+		`\u0061b+c\/d=\u003d`,
+		`ab\\u002bc\\\/d==`,
+		`ab\u00252Bc%5C/d==`,
+		"ab&#43;c&#x2F;d&#x3d;&#061;",
+		"ab&amp;#43;c/d==",
+		`ab\u0026#43;c/d==`,
+		`%4ab%2bc\/d==`,
+		"ab&plus;c&sol;d&equals;&amp;equals;",
+	} {
+		if !up.containsKey("before " + value + " after") {
+			t.Errorf("key not found in %q", value)
+		}
+	}
+	for _, value := range []string{
+		"", "Ab+c/d==", "ab%2Bc%2FD%3D%3D", `ab\u002bc\/d=`, "ab%2Cc%2Fd%3D%3D", "abc/d==", "ab&#430;c/d==",
+	} {
+		if up.containsKey(value) {
+			t.Errorf("unexpected key match in %q", value)
+		}
+	}
+	// A query string writes a space as a plus sign and other text as UTF-8 bytes.
+	for _, key := range []string{"ab+c/d== ", "ab+c/d==\u00a0"} {
+		if !NewUpstream(key, nil).containsKey(url.QueryEscape(key)) {
+			t.Errorf("query form of %q not found", key)
+		}
+	}
+	if !NewUpstream("ab+c/d== ", nil).containsKey("ab%2bc%2fd%3d%3d+") {
+		t.Error("mixed query form of a key with a space not found")
 	}
 }
 
