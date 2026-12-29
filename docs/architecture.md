@@ -19,6 +19,7 @@ internal/
     upstream.go             Upstream — owns the data.go.kr host, service key, HTTP client policy and UpstreamBudget; forwards requests
     handler.go              NewHandler — proxies a route to one fixed upstream path
     catchall.go             NewCatchAllHandler — NoRoute fallback proxying allowed paths unchanged
+    filter.go               keyMatcher — finds the service key in any encoded form while a body streams
     retry.go                Upstream.fetchWithRetry — one retry + backoff
     auth.go                 AuthMiddleware — x-api-key constant-time compare
     response.go             abortJSON — the only builder of {error, message} bodies
@@ -65,5 +66,7 @@ cmd/server → internal/services
    30s Compose `stop_grace_period`. HTTP 4xx is never retried. A retried
    request logs one `upstream retry outcome` event.
 6. Only Content-Type is copied. Oversized or key-reflecting 4xx payloads
-   are replaced with a generic error, whichever way the key is encoded. Stream failures before output return
+   are replaced with a generic error, whichever way the key is encoded. Every
+   forwarded body streams through the same matcher, holding back at most 16 KiB
+   while a match is possible. A match or a stream failure before output returns
    502 or 504. A partial response aborts the connection.

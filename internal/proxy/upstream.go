@@ -4,16 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/gin-gonic/gin"
 )
@@ -40,7 +37,7 @@ const (
 type Upstream struct {
 	baseURL    string
 	serviceKey string
-	keyPattern *regexp.Regexp // serviceKey in any encoded form
+	key        *keyMatcher // serviceKey in any encoded form
 	client     *http.Client
 	backoff    time.Duration
 }
@@ -73,7 +70,7 @@ func NewUpstream(serviceKey string, transport http.RoundTripper) *Upstream {
 	return &Upstream{
 		baseURL:    upstreamBaseURL,
 		serviceKey: serviceKey,
-		keyPattern: compileKeyPattern(serviceKey),
+		key:        newKeyMatcher(serviceKey),
 		client: &http.Client{
 			Timeout:   attemptTimeout,
 			Transport: noRedirectTransport{transport},
@@ -140,7 +137,7 @@ func (u *Upstream) forward(c *gin.Context, api, path string) {
 			abortBodyRead(c, req, readErr)
 			return
 		}
-		if len(data) > maxError || u.containsKey(string(data)) {
+		if len(data) > maxError || u.key.contains(string(data)) {
 			c.AbortWithStatusJSON(resp.StatusCode, gin.H{"error": "Upstream request rejected"})
 			outcome = "delivered"
 			return
@@ -148,7 +145,7 @@ func (u *Upstream) forward(c *gin.Context, api, path string) {
 		body = bytes.NewReader(data)
 	}
 	ct := resp.Header.Get("Content-Type")
-	if ct == "" || u.containsKey(ct) {
+	if ct == "" || u.key.contains(ct) {
 		ct = "application/xml"
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
@@ -156,7 +153,10 @@ func (u *Upstream) forward(c *gin.Context, api, path string) {
 	c.Header("Content-Type", ct)
 	c.Status(resp.StatusCode)
 
-	if _, err := io.Copy(c.Writer, body); err != nil {
+	if err := u.key.copyUnmatched(c.Writer, body); err != nil {
+		if errors.Is(err, errKeyFound) {
+			outcome = "rejected"
+		}
 		abortBodyRead(c, req, err)
 		return
 	}
@@ -166,54 +166,15 @@ func (u *Upstream) forward(c *gin.Context, api, path string) {
 }
 
 func abortBodyRead(c *gin.Context, req *http.Request, err error) {
-	slog.Warn("upstream failure", "target", safeTarget(req), "phase", "body", "err", failureReason(err))
+	phase, message := "body", "Failed to read upstream response"
+	if errors.Is(err, errKeyFound) {
+		phase, message = "filter", "Upstream response rejected"
+	}
+	slog.Warn("upstream failure", "target", safeTarget(req), "phase", phase, "err", failureReason(err))
 	if c.Writer.Written() {
 		// The status is committed. Abort instead of completing a truncated response.
 		panic(http.ErrAbortHandler)
 	}
 	c.Header("Content-Type", "application/json")
-	c.AbortWithStatusJSON(gatewayFailure(err).status, gin.H{"error": "Failed to read upstream response"})
-}
-
-func (u *Upstream) containsKey(value string) bool {
-	return u.serviceKey != "" && u.keyPattern.MatchString(value)
-}
-
-// compileKeyPattern matches key with each character written literally or in an
-// equivalent encoded form, so partial and mixed encodings match as well.
-func compileKeyPattern(key string) *regexp.Regexp {
-	var b strings.Builder
-	for _, r := range key {
-		b.WriteString(encodedForms(r, 2))
-	}
-	return regexp.MustCompile(b.String() + "|" + regexp.QuoteMeta(url.QueryEscape(key)))
-}
-
-var namedReferences = map[rune]string{'&': "amp", '%': "percnt", '\\': "bsol", '+': "plus", '/': "sol", '=': "equals"}
-
-// encodedForms returns a pattern for r as is, percent-encoded, backslash-escaped
-// or as a character reference. The character that starts an escape may itself be
-// encoded, up to depth layers in total. Only escapes ignore case, never r itself.
-func encodedForms(r rune, depth int) string {
-	literal := regexp.QuoteMeta(string(r))
-	if depth == 0 {
-		return literal
-	}
-	percent, backslash, amp := encodedForms('%', depth-1), encodedForms('\\', depth-1), encodedForms('&', depth-1)
-	forms := []string{
-		literal,
-		fmt.Sprintf(`%s(?i:(?:u00)?%02x)`, percent, r),
-		fmt.Sprintf(`%s+(?i:(?:u00|x)%02x)`, backslash, r),
-		fmt.Sprintf(`%s#(?i:0*%d|x0*%x);`, amp, r, r),
-	}
-	if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
-		forms = append(forms, backslash+"+"+literal) // Before a letter or digit, a backslash means something else.
-	}
-	if name, ok := namedReferences[r]; ok {
-		forms = append(forms, amp+name+";")
-	}
-	if r == ' ' {
-		forms = append(forms, `\+`) // As in a query string.
-	}
-	return "(?:" + strings.Join(forms, "|") + ")"
+	c.AbortWithStatusJSON(gatewayFailure(err).status, gin.H{"error": message})
 }
