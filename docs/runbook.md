@@ -9,6 +9,15 @@
 - lefthook (`lefthook --version`) — pre-commit hooks
 - Docker with Compose on k-server (deployment only)
 
+If you installed golangci-lint with `go install` but get `command not found`,
+add Go's install directory to the current Bash session and check the version.
+
+```bash
+gobin=$(go env GOBIN)
+export PATH="$PATH:${gobin:-$(go env GOPATH | cut -d: -f1)/bin}"
+golangci-lint --version
+```
+
 ### Setup
 
 ```bash
