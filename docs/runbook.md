@@ -155,19 +155,22 @@ Each line tracks one reason.
 - A plain reason was sent. A successful run clears these entries.
 - `unsent: ` marks the first transient error before checkout changes. Only a
   consecutive error triggers delivery.
-- `retry: ` queues delivery. A missing executable or permission denial leaves
-  the message queued even if the next run succeeds.
+- `retry: ` queues delivery. If Hermes cannot start, the script restores the
+  queue from a temporary hard link and retries even on a successful run.
 - `unknown: ` is written before starting Hermes. A timeout, nonzero exit,
-  interruption or failed final write can leave this marker. Automatic retries
-  for that reason stay blocked even across successful runs.
+  interruption or failed final write can leave this marker. The script
+  will not send that reason again during the incident.
+- `past unknown: ` retains unresolved outcomes after recovery. These entries
+  never trigger a retry. A new stop after recovery can alert for the same reason.
 
 For an alert state error, check the journal and local storage. If the initial
 record could not be saved, no send was attempted and the journal may be the
 only record of the stop. To reconcile an unknown result, disable the timer
 and wait for the service to finish. Check Telegram and the journal. If delivery
 is confirmed, remove only the `unknown: ` prefix to mark the reason sent.
-If non-delivery is confirmed, replace that prefix with `retry: `. Leave
-unresolved entries intact. Preserve other lines and re-enable the timer.
+If non-delivery is confirmed, replace that prefix with `retry: `. For a past
+incident, remove its `past unknown: ` line once reconciled. Leave unresolved
+entries intact. Preserve other lines and re-enable the timer.
 
 If `.deploy-pending` exists, it records the previous SHA. Inspect the journal
 and checkout, recover using the rollback steps below, and remove the marker
