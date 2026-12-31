@@ -82,12 +82,14 @@ func TestRetryOutcome(t *testing.T) {
 			req.Header.Set("X-Test", "HEADER")
 			rec := httptest.NewRecorder()
 			func() {
-				defer func() {
-					err, _ := recover().(error)
-					if errors.Is(err, http.ErrAbortHandler) != tc.aborted {
-						t.Errorf("aborted = %v, want %v", err, tc.aborted)
-					}
-				}()
+				if tc.aborted {
+					defer func() {
+						err, _ := recover().(error)
+						if !errors.Is(err, http.ErrAbortHandler) {
+							t.Error("expected http.ErrAbortHandler")
+						}
+					}()
+				}
 				r.ServeHTTP(rec, req)
 			}()
 			if rec.Code != tc.status || rec.Body.String() != tc.body {
