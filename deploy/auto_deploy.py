@@ -2,8 +2,10 @@
 
 import fcntl
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -118,30 +120,70 @@ def deploy():
     print("deployed", target)
 
 
-def alert(reason):
-    """Send each reason once, until a run succeeds."""
-    sent = set(ALERTED.read_text().splitlines()) if ALERTED.exists() else set()
-    first_error = f"unsent: {ERROR}"
-    repeated = first_error in sent
-    sent.discard(first_error)
-    if reason not in sent:
-        # A network or API error before the checkout moves usually clears by the next run.
-        if reason == ERROR and not PENDING.exists() and not repeated:
-            sent.add(first_error)
-        else:
-            # The user unit's PATH does not include ~/.local/bin.
-            run(str(Path.home() / ".local/bin/hermes"), "send", "--to", "telegram", "--quiet",
-                f"opendata-proxy deployment stopped on k-server\n{reason}")
-            sent.add(reason)
-    ALERTED.write_text("\n".join(sorted(sent)))
-
-
-def stop(reason):
+def save_alerts(entries):
+    """Replace the state under .deploy.lock without truncating the previous record."""
+    if not entries:
+        ALERTED.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile(dir=ALERTED.parent, mode="w", delete=False) as tmp:
+        path = Path(tmp.name)
+        try:
+            tmp.write("\n".join(sorted(entries)))
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            path.replace(ALERTED)
+        finally:
+            path.unlink(missing_ok=True)
+    directory = os.open(ALERTED.parent, os.O_DIRECTORY)
     try:
-        alert(reason)
-    except (OSError, subprocess.SubprocessError):
-        print("alert not sent: retrying on the next run")
-    sys.exit(reason)
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def alert(reason):
+    """Retry only known launch failures, even when deployment has recovered."""
+    try:
+        previous = set(ALERTED.read_text().splitlines())
+    except FileNotFoundError:
+        previous = set()
+
+    first_error = f"unsent: {ERROR}"
+    entries = previous - {first_error}
+    if reason is None:
+        entries = {line for line in entries if line.startswith(("retry: ", "unknown: "))}
+    elif entries.isdisjoint({reason, f"unknown: {reason}", f"retry: {reason}"}):
+        if reason == ERROR and not PENDING.exists() and first_error not in previous:
+            entries.add(first_error)
+        else:
+            entries.add(f"retry: {reason}")
+
+    if entries != previous:
+        save_alerts(entries)
+    for queued in sorted(line for line in entries if line.startswith("retry: ")):
+        message = queued.removeprefix("retry: ")
+        # A crash, timeout or failed final write cannot prove Hermes did not deliver.
+        unknown = f"unknown: {message}"
+        entries.remove(queued)
+        entries.add(unknown)
+        save_alerts(entries)
+        try:
+            run(str(Path.home() / ".local/bin/hermes"), "send", "--to", "telegram", "--quiet",
+                f"opendata-proxy deployment stopped on k-server\n{message}")
+        except (FileNotFoundError, PermissionError):
+            entries.add(queued)
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            continue
+        else:
+            if reason is not None:
+                entries.add(message)
+        entries.remove(unknown)
+        save_alerts(entries)
+
+    if any(line.startswith("retry: ") for line in entries):
+        print("alert command could not start: retrying on the next run")
+    if any(line.startswith("unknown: ") for line in entries):
+        print("alert delivery unknown: inspect .deploy-alerted before retrying")
 
 
 def main():
@@ -153,10 +195,18 @@ def main():
         try:
             deploy()
         except SystemExit as error:
-            stop(error.code)
+            reason = error.code
         except Exception:
-            stop(ERROR)
-        ALERTED.unlink(missing_ok=True)
+            reason = ERROR
+        else:
+            reason = None
+
+        try:
+            alert(reason)
+        except (OSError, UnicodeError):
+            print("alert state error: inspect .deploy-alerted and verify delivery manually")
+        if reason is not None:
+            sys.exit(reason)
 
 
 if __name__ == "__main__":

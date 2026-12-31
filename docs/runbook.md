@@ -147,11 +147,27 @@ systemctl --user disable --now opendata-proxy-deploy.timer
 systemctl --user status opendata-proxy-deploy.service
 ```
 
-When a run stops for manual action, the script sends one Telegram message
-through the host's `~/.local/bin/hermes send`. The same reason is not sent
-again until a run succeeds. An error before the checkout changes is sent only
-if the next run also fails. `.deploy-alerted` holds the reasons already sent. Red or
-pending CI is only logged.
+When a run stops for manual action, the script uses the host's
+`~/.local/bin/hermes send` to alert Telegram. Red or pending CI is only logged.
+Under the deployment lock, the script replaces `.deploy-alerted` atomically.
+Each line tracks one reason.
+
+- A plain reason was sent. A successful run clears these entries.
+- `unsent: ` marks the first transient error before checkout changes. Only a
+  consecutive error triggers delivery.
+- `retry: ` queues delivery. A missing executable or permission denial leaves
+  the message queued even if the next run succeeds.
+- `unknown: ` is written before starting Hermes. A timeout, nonzero exit,
+  interruption or failed final write can leave this marker. Automatic retries
+  for that reason stay blocked even across successful runs.
+
+For an alert state error, check the journal and local storage. If the initial
+record could not be saved, no send was attempted and the journal may be the
+only record of the stop. To reconcile an unknown result, disable the timer
+and wait for the service to finish. Check Telegram and the journal. If delivery
+is confirmed, remove only the `unknown: ` prefix to mark the reason sent.
+If non-delivery is confirmed, replace that prefix with `retry: `. Leave
+unresolved entries intact. Preserve other lines and re-enable the timer.
 
 If `.deploy-pending` exists, it records the previous SHA. Inspect the journal
 and checkout, recover using the rollback steps below, and remove the marker

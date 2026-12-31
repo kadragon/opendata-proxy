@@ -204,3 +204,71 @@ class Alerts(unittest.TestCase):
         self.finish(SystemExit("review abc"))
         self.finish(SystemExit("review abc"))
         self.assertEqual(self.send.call_count, 2)
+
+    def test_failed_launch_retried_after_recovery(self):
+        self.send.side_effect = [FileNotFoundError(), PermissionError(), None]
+        self.finish(SystemExit("review abc"))
+        self.finish()
+        self.finish()
+        self.finish()
+        self.assertEqual(self.send.call_count, 3)
+        for call in self.send.call_args_list:
+            self.assertIn("review abc", call.args[-1])
+        self.assertFalse(deploy.ALERTED.exists())
+
+    def test_sent_but_record_failed_does_not_resend(self):
+        reason = SystemExit("review abc")
+        replace = Path.replace
+
+        def fail_after_send(path, target):
+            if self.send.called:
+                raise OSError("disk full")
+            return replace(path, target)
+
+        with patch.object(Path, "replace", fail_after_send):
+            self.finish(reason)
+        self.send.assert_called_once()
+        self.finish(reason)
+        self.finish()
+        self.finish(reason)
+        self.send.assert_called_once()
+        self.assertIn("unknown: review abc", deploy.ALERTED.read_text().splitlines())
+
+    def test_ambiguous_delivery_held_across_recovery(self):
+        self.send.side_effect = [subprocess.TimeoutExpired("hermes", 90),
+                                 subprocess.CalledProcessError(1, "hermes"), None]
+        for reason in ("review abc", "review def"):
+            self.finish(SystemExit(reason))
+            self.finish()
+            self.finish(SystemExit(reason))
+        self.finish(SystemExit("other"))
+        self.assertEqual(self.send.call_count, 3)
+        self.assertIn("other", self.send.call_args.args[-1])
+        self.assertEqual(set(deploy.ALERTED.read_text().splitlines()),
+                         {"unknown: review abc", "unknown: review def", "other"})
+
+    def test_failed_initial_record_blocks_send_and_keeps_stop_reason(self):
+        with patch.object(Path, "replace", side_effect=OSError("disk full")):
+            self.finish(SystemExit("review abc"))
+        self.send.assert_not_called()
+        self.assertFalse(deploy.ALERTED.exists())
+
+    def test_failed_reservation_preserves_queue_and_blocks_send(self):
+        deploy.ALERTED.write_text("retry: review abc")
+        with patch.object(Path, "replace", side_effect=OSError("disk full")):
+            self.finish()
+        self.send.assert_not_called()
+        self.assertEqual(deploy.ALERTED.read_text(), "retry: review abc")
+        self.finish()
+        self.send.assert_called_once()
+
+    def test_legacy_state_and_retry_with_different_stop(self):
+        deploy.ALERTED.write_text(f"review abc\nunsent: {deploy.ERROR}")
+        self.send.side_effect = [FileNotFoundError(), None]
+        self.finish(RuntimeError())
+        self.finish(SystemExit("review abc"))
+        self.assertEqual(self.send.call_count, 2)
+        for call in self.send.call_args_list:
+            self.assertIn(deploy.ERROR, call.args[-1])
+        self.assertEqual(set(deploy.ALERTED.read_text().splitlines()),
+                         {"review abc", deploy.ERROR})
