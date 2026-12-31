@@ -1,9 +1,10 @@
+import errno
 import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 import auto_deploy as deploy
 
@@ -155,9 +156,10 @@ class Alerts(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(tmp.name)
-        p = patch.object(deploy, "run")
+        p = patch.object(subprocess, "Popen")
         self.addCleanup(p.stop)
         self.send = p.start()
+        self.send.return_value.wait.return_value = 0
 
     def finish(self, outcome=None):
         with patch.object(deploy, "deploy", side_effect=outcome):
@@ -173,7 +175,7 @@ class Alerts(unittest.TestCase):
         for reason in ("review abc", "review abc", "review def"):
             self.finish(SystemExit(reason))
         self.assertEqual(self.send.call_count, 2)
-        self.assertIn("review def", self.send.call_args.args[-1])
+        self.assertIn("review def", self.send.call_args.args[0][-1])
         self.finish()
         self.finish(SystemExit("review def"))
         self.assertEqual(self.send.call_count, 3)
@@ -186,7 +188,7 @@ class Alerts(unittest.TestCase):
         self.finish(RuntimeError("secret"))
         self.finish(RuntimeError("secret"))
         self.send.assert_called_once()
-        self.assertNotIn("secret", self.send.call_args.args[-1])
+        self.assertNotIn("secret", self.send.call_args.args[0][-1])
 
     def test_errors_between_blocked_runs_do_not_resend(self):
         blocked = SystemExit("review abc")
@@ -200,7 +202,104 @@ class Alerts(unittest.TestCase):
         self.send.assert_called_once()
 
     def test_failed_alert_keeps_exit_and_retries(self):
-        self.send.side_effect = [FileNotFoundError(), None]
+        self.send.side_effect = [FileNotFoundError(), DEFAULT]
         self.finish(SystemExit("review abc"))
         self.finish(SystemExit("review abc"))
         self.assertEqual(self.send.call_count, 2)
+
+    def test_failed_launch_retried_after_recovery(self):
+        self.send.side_effect = [FileNotFoundError(), PermissionError(), DEFAULT]
+        self.finish(SystemExit("review abc"))
+        self.finish()
+        self.finish()
+        self.finish()
+        self.assertEqual(self.send.call_count, 3)
+        for call in self.send.call_args_list:
+            self.assertIn("review abc", call.args[0][-1])
+        self.assertFalse(deploy.ALERTED.exists())
+
+    def test_sent_but_record_failed_does_not_resend(self):
+        reason = SystemExit("review abc")
+        replace = Path.replace
+
+        def fail_after_send(path, target):
+            if self.send.called:
+                raise OSError("disk full")
+            return replace(path, target)
+
+        with patch.object(Path, "replace", fail_after_send):
+            self.finish(reason)
+        self.send.assert_called_once()
+        self.finish(reason)
+        self.assertIn("unknown: review abc", deploy.ALERTED.read_text().splitlines())
+        self.finish()
+        self.finish()
+        self.send.assert_called_once()
+        self.assertIn("past unknown: review abc", deploy.ALERTED.read_text().splitlines())
+
+    def test_ambiguous_delivery_held_across_recovery(self):
+        process = self.send.return_value
+        process.wait.side_effect = [subprocess.TimeoutExpired("hermes", 90), 1, 0]
+        for reason in ("review abc", "review def"):
+            self.finish(SystemExit(reason))
+            self.finish(SystemExit(reason))
+        self.finish()
+        self.finish()
+        process.kill.assert_called_once()
+        self.assertEqual(self.send.call_count, 2)
+        self.finish(SystemExit("review abc"))
+        self.assertEqual(self.send.call_count, 3)
+        self.assertIn("review abc", self.send.call_args.args[0][-1])
+        self.assertEqual(set(deploy.ALERTED.read_text().splitlines()),
+                         {"past unknown: review abc", "past unknown: review def", "review abc"})
+
+    def test_launch_error_restores_queue_without_another_write(self):
+        save = deploy.save_alerts
+
+        def disk_full_after_launch(entries):
+            if self.send.called:
+                raise OSError(errno.ENOSPC, "disk full")
+            save(entries)
+
+        self.send.side_effect = [OSError(errno.ENOEXEC, "exec format error"), DEFAULT]
+        with patch.object(deploy, "save_alerts", disk_full_after_launch):
+            self.finish(SystemExit("review abc"))
+        self.assertEqual(deploy.ALERTED.read_text(), "retry: review abc")
+        self.finish()
+        self.assertEqual(self.send.call_count, 2)
+        self.assertFalse(deploy.ALERTED.exists())
+
+    def test_failed_directory_sync_restores_queue_before_launch(self):
+        deploy.ALERTED.write_text("retry: review abc")
+        with patch.object(deploy, "sync_directory", side_effect=[OSError(), None]):
+            self.finish()
+        self.send.assert_not_called()
+        self.assertEqual(deploy.ALERTED.read_text(), "retry: review abc")
+        self.finish()
+        self.send.assert_called_once()
+
+    def test_failed_initial_record_blocks_send_and_keeps_stop_reason(self):
+        with patch.object(Path, "replace", side_effect=OSError("disk full")):
+            self.finish(SystemExit("review abc"))
+        self.send.assert_not_called()
+        self.assertFalse(deploy.ALERTED.exists())
+
+    def test_failed_reservation_preserves_queue_and_blocks_send(self):
+        deploy.ALERTED.write_text("retry: review abc")
+        with patch.object(Path, "replace", side_effect=OSError("disk full")):
+            self.finish()
+        self.send.assert_not_called()
+        self.assertEqual(deploy.ALERTED.read_text(), "retry: review abc")
+        self.finish()
+        self.send.assert_called_once()
+
+    def test_legacy_state_and_retry_with_different_stop(self):
+        deploy.ALERTED.write_text(f"review abc\nunsent: {deploy.ERROR}")
+        self.send.side_effect = [FileNotFoundError(), DEFAULT]
+        self.finish(RuntimeError())
+        self.finish(SystemExit("review abc"))
+        self.assertEqual(self.send.call_count, 2)
+        for call in self.send.call_args_list:
+            self.assertIn(deploy.ERROR, call.args[0][-1])
+        self.assertEqual(set(deploy.ALERTED.read_text().splitlines()),
+                         {"review abc", deploy.ERROR})

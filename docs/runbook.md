@@ -147,11 +147,30 @@ systemctl --user disable --now opendata-proxy-deploy.timer
 systemctl --user status opendata-proxy-deploy.service
 ```
 
-When a run stops for manual action, the script sends one Telegram message
-through the host's `~/.local/bin/hermes send`. The same reason is not sent
-again until a run succeeds. An error before the checkout changes is sent only
-if the next run also fails. `.deploy-alerted` holds the reasons already sent. Red or
-pending CI is only logged.
+When a run stops for manual action, the script uses the host's
+`~/.local/bin/hermes send` to alert Telegram. Red or pending CI is only logged.
+Under the deployment lock, the script replaces `.deploy-alerted` atomically.
+Each line tracks one reason.
+
+- A plain reason was sent. A successful run clears these entries.
+- `unsent: ` marks the first transient error before checkout changes. Only a
+  consecutive error triggers delivery.
+- `retry: ` queues delivery. If Hermes cannot start, the script restores the
+  queue from a temporary hard link and retries even on a successful run.
+- `unknown: ` is written before starting Hermes. A timeout, nonzero exit,
+  interruption or failed final write can leave this marker. The script
+  will not send that reason again during the incident.
+- `past unknown: ` retains unresolved outcomes after recovery. These entries
+  never trigger a retry. A new stop after recovery can alert for the same reason.
+
+For an alert state error, check the journal and local storage. If the initial
+record could not be saved, no send was attempted and the journal may be the
+only record of the stop. To reconcile an unknown result, disable the timer
+and wait for the service to finish. Check Telegram and the journal. If delivery
+is confirmed, remove only the `unknown: ` prefix to mark the reason sent.
+If non-delivery is confirmed, replace that prefix with `retry: `. For a past
+incident, remove its `past unknown: ` line once reconciled. Leave unresolved
+entries intact. Preserve other lines and re-enable the timer.
 
 If `.deploy-pending` exists, it records the previous SHA. Inspect the journal
 and checkout, recover using the rollback steps below, and remove the marker

@@ -2,8 +2,10 @@
 
 import fcntl
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -118,30 +120,100 @@ def deploy():
     print("deployed", target)
 
 
-def alert(reason):
-    """Send each reason once, until a run succeeds."""
-    sent = set(ALERTED.read_text().splitlines()) if ALERTED.exists() else set()
-    first_error = f"unsent: {ERROR}"
-    repeated = first_error in sent
-    sent.discard(first_error)
-    if reason not in sent:
-        # A network or API error before the checkout moves usually clears by the next run.
-        if reason == ERROR and not PENDING.exists() and not repeated:
-            sent.add(first_error)
-        else:
-            # The user unit's PATH does not include ~/.local/bin.
-            run(str(Path.home() / ".local/bin/hermes"), "send", "--to", "telegram", "--quiet",
-                f"opendata-proxy deployment stopped on k-server\n{reason}")
-            sent.add(reason)
-    ALERTED.write_text("\n".join(sorted(sent)))
+def save_alerts(entries):
+    """Replace the state under .deploy.lock without truncating the previous record."""
+    if not entries:
+        ALERTED.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile(dir=ALERTED.parent, mode="w", delete=False) as tmp:
+        path = Path(tmp.name)
+        try:
+            tmp.write("\n".join(sorted(entries)))
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            path.replace(ALERTED)
+        finally:
+            path.unlink(missing_ok=True)
+    sync_directory()
 
 
-def stop(reason):
+def sync_directory():
+    directory = os.open(ALERTED.parent, os.O_DIRECTORY)
     try:
-        alert(reason)
-    except (OSError, subprocess.SubprocessError):
-        print("alert not sent: retrying on the next run")
-    sys.exit(reason)
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def start_alert(message):
+    # The user unit's PATH does not include ~/.local/bin.
+    return subprocess.Popen(
+        [str(Path.home() / ".local/bin/hermes"), "send", "--to", "telegram", "--quiet",
+         f"opendata-proxy deployment stopped on k-server\n{message}"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
+def deliver(entries, queued, recovered):
+    message = queued.removeprefix("retry: ")
+    unknown = f"past unknown: {message}" if recovered else f"unknown: {message}"
+    reserved = (entries - {queued}) | {unknown}
+
+    # Keep the old inode so a failed launch can roll back even with no space
+    # for another write. Only a failure before process creation is safe to retry.
+    with tempfile.TemporaryDirectory(dir=ALERTED.parent) as tmp:
+        backup = Path(tmp) / "queued"
+        os.link(ALERTED, backup)
+        try:
+            save_alerts(reserved)
+            process = start_alert(message)
+        except OSError:
+            backup.replace(ALERTED)
+            sync_directory()
+            print("alert could not start: retrying on the next run")
+            return entries
+
+        with process:
+            try:
+                if process.wait(timeout=90) != 0:
+                    return reserved
+            except subprocess.TimeoutExpired:
+                process.kill()
+                return reserved
+
+    sent = entries - {queued}
+    if not recovered:
+        sent.add(message)
+    save_alerts(sent)
+    return sent
+
+
+def alert(reason):
+    """Retry only known launch failures, even when deployment has recovered."""
+    try:
+        previous = set(ALERTED.read_text().splitlines())
+    except FileNotFoundError:
+        previous = set()
+
+    first_error = f"unsent: {ERROR}"
+    entries = previous - {first_error}
+    if reason is None:
+        # Keep unresolved deliveries visible without silencing a new incident.
+        entries = {line for line in previous if line.startswith(("retry: ", "past unknown: "))}
+        entries.update("past " + line for line in previous if line.startswith("unknown: "))
+    elif entries.isdisjoint({reason, f"unknown: {reason}", f"retry: {reason}"}):
+        if reason == ERROR and not PENDING.exists() and first_error not in previous:
+            entries.add(first_error)
+        else:
+            entries.add(f"retry: {reason}")
+
+    if entries != previous:
+        save_alerts(entries)
+    for queued in sorted(line for line in entries if line.startswith("retry: ")):
+        entries = deliver(entries, queued, recovered=reason is None)
+
+    if any(line.startswith(("unknown: ", "past unknown: ")) for line in entries):
+        print("alert delivery unknown: inspect .deploy-alerted before retrying")
 
 
 def main():
@@ -153,10 +225,18 @@ def main():
         try:
             deploy()
         except SystemExit as error:
-            stop(error.code)
+            reason = error.code
         except Exception:
-            stop(ERROR)
-        ALERTED.unlink(missing_ok=True)
+            reason = ERROR
+        else:
+            reason = None
+
+        try:
+            alert(reason)
+        except (OSError, UnicodeError):
+            print("alert state error: inspect .deploy-alerted and verify delivery manually")
+        if reason is not None:
+            sys.exit(reason)
 
 
 if __name__ == "__main__":
