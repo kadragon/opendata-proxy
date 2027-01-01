@@ -47,7 +47,7 @@ class Checks(unittest.TestCase):
                               ("public", '{"status":"degraded"}\n200')):
             def fake_run(*args, **kwargs):
                 if args[0] == "docker":
-                    return "172.23.0.2"
+                    return ""
                 endpoint = "public" if args[-1].startswith("https") else "local"
                 return response if endpoint == bad else '{"status":"ok"}\n200'
 
@@ -56,20 +56,21 @@ class Checks(unittest.TestCase):
                     deploy.rebuild()
 
     def test_health_recovers_after_invalid_json(self):
-        healthy = set()
+        local = "http://127.0.0.1:18081/health"
+        public = "https://opendata-proxy.kadragon.work/health"
+        urls = []
         responses = iter(['<html>starting</html>\n200', '{"status":"ok"}\n200', '{"status":"ok"}\n200'])
 
         def fake_run(*args, **kwargs):
-            if args[0] == "docker":
-                return "172.23.0.2"
-            response = next(responses)
-            if response.startswith("{"):
-                healthy.add(args[-1])
-            return response
+            if args[:2] == ("docker", "compose"):
+                return ""
+            self.assertEqual(args[0], "curl")
+            urls.append(args[-1])
+            return next(responses)
 
         with patch.object(deploy, "run", fake_run), patch("time.sleep"):
             deploy.rebuild()
-        self.assertEqual(len(healthy), 2)
+        self.assertEqual(urls, [local, local, public])
 
 
 class Release(unittest.TestCase):

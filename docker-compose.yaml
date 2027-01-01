@@ -3,6 +3,8 @@ services:
   opendata-proxy:
     build: ./src
     container_name: opendata-proxy
+    ports:
+      - "127.0.0.1:18081:8080"
     env_file: ./proxy.env
     environment:
       GOMEMLIMIT: 192MiB
