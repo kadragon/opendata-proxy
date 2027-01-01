@@ -69,10 +69,15 @@ Pre-commit hook (lefthook) runs lint + test + build automatically on `git commit
 
 ## Production on k-server
 
+Run manual Docker commands as `kadragon`. Select the rootless context in
+each shell with `export DOCKER_CONTEXT=rootless`. The deployment service
+sets this variable automatically.
+
 Run all deployment commands from `~/services/opendata-proxy`. The checkout is
 `src/`. Install the tracked Compose file **one level above the checkout** so
 `build: ./src` resolves correctly. The proxy listens on port 8080 inside the
-Compose network with no published host port. The remotely managed Cloudflare
+Compose network. Compose publishes it only on the host loopback address
+`127.0.0.1:18081` for local health checks. The remotely managed Cloudflare
 Tunnel `opendata-proxy` routes `https://opendata-proxy.kadragon.work` to
 `http://opendata-proxy:8080`. Both festival-cf and bid-lens send `x-api-key`.
 
@@ -135,7 +140,7 @@ Each run locks `.deploy.lock` and fetches `origin/main`. An unchanged checkout
 logs `no change`. A new SHA needs a successful main push CI workflow, the
 `ci` job, all reported checks and any commit statuses to pass. API errors
 block deployment. The script pulls only that fetched SHA, rebuilds and
-checks the proxy's Docker network address and the public tunnel for HTTP 200
+checks the loopback endpoint and the public tunnel for HTTP 200
 and `{"status":"ok"}`. A build or health failure triggers a detached checkout
 of the previous SHA, a rebuild and the same health checks.
 
@@ -212,8 +217,7 @@ To revert, restore the previous manifest and rerun those two commands.
 docker compose ps
 docker logs opendata-proxy --tail 100
 docker logs opendata-proxy-tunnel --tail 100
-ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "opendata-proxy_default").IPAddress}}' opendata-proxy)
-curl -fsS --max-time 10 "http://$ip:8080/health"
+curl -fsS --max-time 10 http://127.0.0.1:18081/health
 curl -fsS --max-time 10 https://opendata-proxy.kadragon.work/health
 ```
 
@@ -232,8 +236,8 @@ journalctl CONTAINER_NAME=opendata-proxy --since "2 days ago" -o cat --no-pager
 - **Startup failure** — Check required variable names, nonempty values,
   file ownership and permissions. The proxy image has no shell.
 - **Tunnel unavailable or 502 without proxy logs** — Check the connector
-  logs, token, shared network and remote origin URL. A host-side request
-  to localhost:8080 cannot reach the unpublished port.
+  logs, token, shared network and remote origin URL. Use the loopback
+  endpoint above because the host cannot reach rootless container IPs.
 - **401 or 404** — Check the Worker key and the [allowed routes](../README.md#프록시-경로).
 - **413, 414 or 429** — Send a bodyless request, keep the URI within 8 KiB
   and reduce concurrency. The two Workers share 32 slots. There is no per-IP

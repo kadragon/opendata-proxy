@@ -70,10 +70,7 @@ def rebuild():
         if attempt:
             time.sleep(5)
         try:
-            ip = run("docker", "inspect", "-f",
-                     '{{(index .NetworkSettings.Networks "opendata-proxy_default").IPAddress}}',
-                     "opendata-proxy")
-            if (ip and healthy(f"http://{ip}:8080/health")
+            if (healthy("http://127.0.0.1:18081/health")
                     and healthy("https://opendata-proxy.kadragon.work/health")):
                 print("local and public health OK")
                 return
