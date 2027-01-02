@@ -7,7 +7,7 @@
 - Go matching the `golang` tag in `Dockerfile`, which CI also uses (`go version`)
 - golangci-lint v2 (`golangci-lint --version`)
 - lefthook (`lefthook --version`) — pre-commit hooks
-- Docker with Compose on k-server (deployment only)
+- Docker with Compose on k-server (owner's production deployment only)
 
 If you installed golangci-lint with `go install` but get `command not found`,
 add Go's install directory to the current Bash session and check the version.
@@ -68,6 +68,15 @@ Test files: `*_test.go` alongside source. No external test DB needed — all tes
 Pre-commit hook (lefthook) runs lint + test + build automatically on `git commit`.
 
 ## Production on k-server
+
+This section covers the owner's private deployment. To run your own instance,
+follow the [README](../README.md#docker로-실행) instead. The production URL
+below serves only the owner's Workers. It is not a public service, and
+`AUTH_API_KEY` is not issued to anyone else. The tracked `docker-compose.yaml`
+and `deploy/` assume this host's layout, journald logging and tunnel.
+
+A systemd timer checks `main` every 15 minutes and deploys new commits that
+passed CI. Changes to `docker-compose.yaml` need a manual deployment.
 
 Run manual Docker commands as `kadragon`. Select the rootless context in
 each shell with `export DOCKER_CONTEXT=rootless`. The deployment service
